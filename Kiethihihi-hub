@@ -1,0 +1,166 @@
+-- Khởi tạo các dịch vụ cần thiết
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+local TweenService = game:GetService("TweenService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+
+local LocalPlayer = Players.LocalPlayer
+
+-- Biến kiểm soát trạng thái bật/tắt
+getgenv().AutoFarm = true
+getgenv().ESP_Fruit = true
+getgenv().FastAttack = true      -- Bật chế độ đánh siêu nhanh
+getgenv().AutoTeleportChest = true -- Bật chế độ tự động bay nhặt Rương (Chest) siêu nhanh
+
+-- 1. ESP Fruit nâng cao (Hiển thị tên, khoảng cách và phân màu theo độ hiếm)
+local function CreateFruitESP()
+    for _, v in pairs(Workspace:GetChildren()) do
+        if v:IsA("Tool") and v:FindFirstChild("Handle") then
+            if not v.Handle:FindFirstChild("FruitBillboard") then
+                local billboard = Instance.new("BillboardGui")
+                billboard.Name = "FruitBillboard"
+                billboard.Size = UDim2.new(0, 220, 0, 70)
+                billboard.AlwaysOnTop = true
+                billboard.StudsOffset = Vector3.new(0, 3, 0)
+                
+                local textLabel = Instance.new("TextLabel")
+                textLabel.Name = "ESPText"
+                textLabel.Size = UDim2.new(1, 0, 1, 0)
+                textLabel.BackgroundTransparency = 1
+                textLabel.TextStrokeTransparency = 0
+                textLabel.TextScaled = true
+                textLabel.Font = Enum.Font.SourceSansBold
+                textLabel.TextColor3 = Color3.fromRGB(255, 255, 0)
+                textLabel.Parent = billboard
+                
+                billboard.Parent = v.Handle
+            else
+                local billboard = v.Handle:FindFirstChild("FruitBillboard")
+                local textLabel = billboard and billboard:FindFirstChild("ESPText")
+                if billboard and textLabel and LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                    local hrp = LocalPlayer.Character.HumanoidRootPart
+                    local distance = math.floor((v.Handle.Position - hrp.Position).Magnitude)
+                    
+                    local fruitName = v.Name
+                    local displayColor = Color3.fromRGB(255, 255, 255)
+                    
+                    if table.find({"Dragon", "Kitsune", "Leopard", "Yeti", "Dough", "T-Rex", "Spirit", "Venom", "Control", "Shadow", "Mammoth"}, fruitName) then
+                        displayColor = Color3.fromRGB(255, 50, 50) -- Đỏ (Mythical)
+                    elseif table.find({"Portal", "Buddha", "Blizzard", "Phoenix", "Rumble", "Sound", "Pain", "Gravity"}, fruitName) then
+                        displayColor = Color3.fromRGB(170, 0, 255) -- Tím (Legendary)
+                    elseif table.find({"Light", "Magma", "Quake", "Barrier", "Rubber", "Diamond", "Dark", "Sand", "Ice"}, fruitName) then
+                        displayColor = Color3.fromRGB(0, 170, 255) -- Xanh (Rare/Elemental)
+                    end
+                    
+                    textLabel.TextColor3 = displayColor
+                    textLabel.Text = "🍎 [" .. fruitName .. "]\n📍 " .. distance .. " Studs"
+                end
+            end
+        end
+    end
+end
+
+task.spawn(function()
+    while task.wait(0.5) do
+        if getgenv().ESP_Fruit then
+            pcall(CreateFruitESP)
+        end
+    end
+end)
+
+-- 2. Hàm Tween tốc độ cao (Tối ưu cho tốc độ di chuyển của Light)
+function TweenTo(targetCFrame)
+    if not LocalPlayer.Character or not LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then return end
+    
+    local hrp = LocalPlayer.Character.HumanoidRootPart
+    local distance = (targetCFrame.Position - hrp.Position).Magnitude
+    local speed = 350 -- Tốc độ bay cực nhanh phù hợp với ánh sáng
+    local timeToTravel = distance / speed
+    
+    local tweenInfo = TweenInfo.new(timeToTravel, Enum.EasingStyle.Linear)
+    local tween = TweenService:Create(hrp, tweenInfo, {CFrame = targetCFrame})
+    
+    tween:Play()
+    return tween
+end
+
+-- 3. Tính năng Auto Teleport đến các Rương (Chest) để farm tiền
+task.spawn(function()
+    while task.wait(0.5) do
+        if getgenv().AutoTeleportChest then
+            pcall(function()
+                -- Duyệt qua các rương thường nằm trong Workspace hoặc thư mục chứa rương của game
+                for _, obj in pairs(Workspace:GetDescendants()) do
+                    if obj.Name:find("Chest") and obj:IsA("BasePart") then
+                        if LocalPlayer.Character and LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then
+                            -- Bay tới vị trí rương
+                            TweenTo(obj.CFrame + Vector3.new(0, 2, 0))
+                            task.wait(0.8) -- Đợi ngắn để nhặt rương rồi chuyển sang rương tiếp theo
+                        end
+                    end
+                end
+            end)
+        end
+    end
+end)
+
+-- 4. Hàm tìm quái vật gần nhất
+local function GetClosestMob(mobName)
+    local closestMob = nil
+    local shortestDistance = math.huge
+    
+    if not LocalPlayer.Character or not LocalPlayer.Character:FindFirstChild("HumanoidRootPart") then return nil end
+    local myPos = LocalPlayer.Character.HumanoidRootPart.Position
+
+    if Workspace:FindFirstChild("Enemies") then
+        for _, enemy in pairs(Workspace.Enemies:GetChildren()) do
+            if enemy.Name == mobName and enemy:FindFirstChild("HumanoidRootPart") and enemy:FindFirstChild("Humanoid") and enemy.Humanoid.Health > 0 then
+                local dist = (enemy.HumanoidRootPart.Position - myPos).Magnitude
+                if dist < shortestDistance then
+                    shortestDistance = dist
+                    closestMob = enemy
+                end
+            end
+        end
+    end
+    
+    return closestMob
+end
+
+-- 5. Kỹ thuật đánh siêu nhanh (Fast Attack & Skill Spam cho Light)
+local function AttackAction()
+    pcall(function()
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 0, true, game, 0)
+        task.wait()
+        VirtualInputManager:SendMouseButtonEvent(0, 0, 0, false, game, 0)
+        
+        if getgenv().FastAttack then
+            local vim = VirtualInputManager
+            for _, key in ipairs({Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C, Enum.KeyCode.V}) do
+                vim:SendKeyEvent(true, key, false, game)
+                task.wait(0.05)
+                vim:SendKeyEvent(false, key, false, game)
+            end
+        end
+    end)
+end
+
+-- 6. Vòng lặp chính Auto Farm Level
+task.spawn(function()
+    while task.wait() do
+        if getgenv().AutoFarm then
+            pcall(function()
+                local targetMobName = "Bandit" 
+                local mob = GetClosestMob(targetMobName)
+                
+                if mob and mob:FindFirstChild("HumanoidRootPart") then
+                    local hoverCFrame = mob.HumanoidRootPart.CFrame + Vector3.new(0, 6, 0)
+                    TweenTo(hoverCFrame)
+                    AttackAction()
+                end
+            end)
+        end
+    end
+end)
+
+print("Đã kích hoạt toàn bộ Script: Auto Farm + ESP Fruit + Auto Teleport Chest thành công!")
