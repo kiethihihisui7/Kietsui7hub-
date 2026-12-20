@@ -1,0 +1,239 @@
+--// Blox Fruits Kaitun Auto Fruit Wrapper (Exact getgenv + queue_on_teleport + Bilingual VI/EN)
+repeat task.wait() until game:IsLoaded()
+
+getgenv().FinderUrl = "https://raw.githubusercontent.com/kairvip903/Lucious-fruit-hop/main/AutoFinderFruit"
+getgenv().FinderConfig = {Team = "Pirates"}
+getgenv().AutoFruitKaitun = (getgenv().AutoFruitKaitun == nil) and true or getgenv().AutoFruitKaitun
+getgenv().AntiLagFruit = (getgenv().AntiLagFruit == nil) and true or getgenv().AntiLagFruit
+getgenv().FruitHopDelay = getgenv().FruitHopDelay or 4
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local Lighting = game:GetService("Lighting")
+local VirtualUser = game:GetService("VirtualUser")
+
+local LocalPlayer = Players.LocalPlayer
+local Lang = "VI" -- "VI" hoặc "EN"
+local isRunningRemote = false
+local isHopping = false
+
+local function selectTeam()
+    local teamName = (getgenv().FinderConfig and getgenv().FinderConfig.Team) or "Pirates"
+    pcall(function()
+        if LocalPlayer.Team == nil or LocalPlayer.Team.Name ~= teamName then
+            local remotes = ReplicatedStorage:FindFirstChild("Remotes")
+            local commF = remotes and remotes:FindFirstChild("CommF_")
+            if commF then
+                commF:InvokeServer("SetTeam", teamName)
+            end
+        end
+    end)
+end
+
+local function applyLightAntiLag()
+    if not getgenv().AntiLagFruit then return end
+    pcall(function()
+        if setfpscap then setfpscap(60) end
+        Lighting.GlobalShadows = false
+        Lighting.FogEnd = 9e9
+        for _, v in ipairs(workspace:GetDescendants()) do
+            if v:IsA("ParticleEmitter") or v:IsA("Trail") or v:IsA("Smoke") or v:IsA("Fire") then
+                v.Enabled = false
+            elseif v:IsA("Decal") or v:IsA("Texture") then
+                v.Transparency = 1
+            end
+        end
+    end)
+end
+
+local function getNearestFruit()
+    local char = LocalPlayer.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if not hrp then return nil, math.huge end
+
+    local nearest, minDist = nil, math.huge
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("Tool") and string.find(string.lower(obj.Name), "fruit") then
+            local handle = obj:FindFirstChild("Handle") or obj:FindFirstChildWhichIsA("BasePart", true)
+            if handle then
+                local dist = (hrp.Position - handle.Position).Magnitude
+                if dist < minDist then
+                    minDist = dist
+                    nearest = { tool = obj, part = handle }
+                end
+            end
+        elseif obj:IsA("BasePart") and string.find(string.lower(obj.Name), "fruit") and obj.Parent ~= LocalPlayer.Character then
+            local dist = (hrp.Position - obj.Position).Magnitude
+            if dist < minDist then
+                minDist = dist
+                nearest = { tool = obj.Parent, part = obj }
+            end
+        end
+    end
+    return nearest, minDist
+end
+
+local function hopFruitServer()
+    if isHopping then return end
+    isHopping = true
+    local placeId = game.PlaceId
+    local ok, res = pcall(function()
+        return HttpService:JSONDecode(game:HttpGet(
+            "https://games.roblox.com/v1/games/" .. placeId .. "/servers/Public?sortOrder=Asc&limit=100"
+        ))
+    end)
+    if ok and res and type(res.data) == "table" then
+        for _, srv in ipairs(res.data) do
+            if srv.id ~= game.JobId and (srv.playing or 0) < (srv.maxPlayers or 12) then
+                pcall(function()
+                    TeleportService:TeleportToPlaceInstance(placeId, srv.id, LocalPlayer)
+                end)
+                task.wait(getgenv().FruitHopDelay)
+                break
+            end
+        end
+    end
+    isHopping = false
+end
+
+-- HUD tối giản chữ trắng + VI/EN
+local gui = Instance.new("ScreenGui")
+gui.Name = "BF_Kaitun_Fruit_Wrapper"
+gui.ResetOnSpawn = false
+gui.Parent = (gethui and gethui()) or game:GetService("CoreGui")
+
+local panel = Instance.new("Frame")
+panel.Size = UDim2.new(0, 244, 0, 128)
+panel.Position = UDim2.new(0, 18, 0.30, 0)
+panel.BackgroundColor3 = Color3.fromRGB(18, 22, 30)
+panel.BackgroundTransparency = 0.12
+panel.Active = true
+panel.Draggable = true
+panel.Parent = gui
+Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 10)
+
+local titleLbl = Instance.new("TextLabel", panel)
+titleLbl.Size = UDim2.new(1, -56, 0, 26)
+titleLbl.Position = UDim2.new(0, 10, 0, 6)
+titleLbl.BackgroundTransparency = 1
+titleLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLbl.Font = Enum.Font.GothamBold
+titleLbl.TextSize = 12
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+local langBtn = Instance.new("TextButton", panel)
+langBtn.Size = UDim2.new(0, 40, 0, 22)
+langBtn.Position = UDim2.new(1, -48, 0, 8)
+langBtn.BackgroundColor3 = Color3.fromRGB(45, 55, 75)
+langBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+langBtn.Font = Enum.Font.GothamBold
+langBtn.TextSize = 11
+Instance.new("UICorner", langBtn).CornerRadius = UDim.new(0, 6)
+
+local statusLbl = Instance.new("TextLabel", panel)
+statusLbl.Size = UDim2.new(1, -20, 0, 22)
+statusLbl.Position = UDim2.new(0, 10, 0, 36)
+statusLbl.BackgroundTransparency = 1
+statusLbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+statusLbl.Font = Enum.Font.Gotham
+statusLbl.TextSize = 11
+statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+
+local toggleBtn = Instance.new("TextButton", panel)
+toggleBtn.Size = UDim2.new(1, -20, 0, 36)
+toggleBtn.Position = UDim2.new(0, 10, 0, 74)
+toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 12
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 7)
+
+local function refreshWrapperUI(msg)
+    if Lang == "VI" then
+        titleLbl.Text = "Kaitun Nhặt Fruit (Pirates)"
+        langBtn.Text = "VI"
+        toggleBtn.Text = getgenv().AutoFruitKaitun and "Auto Fruit: BẬT" or "Auto Fruit: TẮT"
+        if msg then statusLbl.Text = msg end
+    else
+        titleLbl.Text = "Kaitun Fruit Finder (Pirates)"
+        langBtn.Text = "EN"
+        toggleBtn.Text = getgenv().AutoFruitKaitun and "Auto Fruit: ON" or "Auto Fruit: OFF"
+        if msg then statusLbl.Text = msg end
+    end
+    toggleBtn.BackgroundColor3 = getgenv().AutoFruitKaitun and Color3.fromRGB(40, 150, 80) or Color3.fromRGB(165, 55, 55)
+end
+
+langBtn.MouseButton1Click:Connect(function()
+    Lang = (Lang == "VI") and "EN" or "VI"
+    refreshWrapperUI()
+end)
+
+toggleBtn.MouseButton1Click:Connect(function()
+    getgenv().AutoFruitKaitun = not getgenv().AutoFruitKaitun
+    refreshWrapperUI()
+end)
+
+local function runFinder()
+    if isRunningRemote then return end
+    isRunningRemote = true
+    selectTeam()
+    applyLightAntiLag()
+    refreshWrapperUI(Lang == "VI" and "Đang tải AutoFinderFruit..." or "Loading AutoFinderFruit...")
+
+    local ok, err = pcall(function()
+        loadstring(game:HttpGet(getgenv().FinderUrl))()
+    end)
+
+    if not ok then
+        refreshWrapperUI(Lang == "VI" and "Lỗi tải link, bật nhặt dự phòng..." or "Fetch failed, fallback active...")
+        warn("[Kaitun Wrapper]", err)
+    end
+    isRunningRemote = false
+end
+
+local queue = queue_on_teleport
+    or (syn and syn.queue_on_teleport)
+    or (fluxus and fluxus.queue_on_teleport)
+
+if queue then
+    queue([[
+        getgenv().FinderUrl = "https://raw.githubusercontent.com/kairvip903/Lucious-fruit-hop/main/AutoFinderFruit"
+        getgenv().FinderConfig = {Team = "Pirates"}
+        loadstring(game:HttpGet(getgenv().FinderUrl))()
+    ]])
+end
+
+LocalPlayer.Idled:Connect(function()
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end)
+end)
+
+refreshWrapperUI(Lang == "VI" and "Trạng thái: Sẵn sàng" or "Status: Ready")
+runFinder()
+
+-- Vòng lặp dự phòng nhặt Fruit khi link gốc chậm hoặc không thấy fruit
+task.spawn(function()
+    while task.wait(0.8) do
+        if getgenv().AutoFruitKaitun and not isHopping then
+            local fruit, dist = getNearestFruit()
+            local char = LocalPlayer.Character
+            local hrp = char and char:FindFirstChild("HumanoidRootPart")
+            if fruit and fruit.part and hrp then
+                refreshWrapperUI(string.format("%s: %.0f ms", (Lang == "VI" and "Fruit" or "Fruit"), dist))
+                hrp.AssemblyLinearVelocity = Vector3.zero
+                hrp.CFrame = fruit.part.CFrame + Vector3.new(0, 2, 0)
+                task.wait(0.35)
+                if fruit.tool and fruit.tool:IsA("Tool") and fruit.tool.Parent ~= LocalPlayer.Backpack then
+                    pcall(function()
+                        fruit.tool.Parent = LocalPlayer.Backpack
+                    end)
+                end
+            else
+                refreshWrapperUI(Lang == "VI" and "Không có Fruit, chờ hop..." or "No Fruit, waiting hop...")
+            end
+        end
+    end
+end)
