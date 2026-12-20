@@ -1,0 +1,426 @@
+-- Blox Fruits Sea 2 & 3 Item Tracker + ScrollingFrame HUD + Fly-to-Target (Luau)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
+local TeleportService = game:GetService("TeleportService")
+
+local player = Players.LocalPlayer
+local playerGui = player:WaitForChild("PlayerGui")
+
+-- Cấu hình chung (FPS 40-60, song ngữ VI/EN)
+local Config = {
+	Lang = "VI", -- "VI" | "EN"
+	MinFps = 40,
+	MaxFps = 60,
+	ScanInterval = 1.5,
+	AutoCollect = false,
+	AutoHopOnEmpty = false,
+	PersistQueue = true,
+	TrackedKeywords = {
+		-- Sea 2
+		"Dark Fragment", "Fist of Darkness", "Core Brain", "Hidden Key",
+		"Library Key", "Swan Glasses", "Pale Scarf", "Dragon Scale",
+		-- Sea 3
+		"Mirror Fractal", "Valkyrie Helm", "Tushita", "Yama",
+		"God's Chalice", "Sweet Chalice", "Leviathan Heart", "Dino Hood",
+		"Terror Eyes", "Shark Tooth", "Fool's Gold"
+	}
+}
+
+-- Cấu hình bay tới mục tiêu
+local FlyConfig = {
+	Speed = 240,        -- studs/sec
+	StopDistance = 10,  -- khoảng cách dừng lại tương tác
+	HeightOffset = 4,   -- độ cao bù trên mục tiêu
+	ActiveConn = nil,
+	ActiveTarget = nil,
+	Busy = false,
+}
+
+local Text = {
+	VI = {
+		Title = "Sea 2-3 Item Tracker",
+		Auto = "Tự lấy: ",
+		Hop = "Hop server",
+		Fly = "Bay",
+		Stop = "Dừng",
+		Empty = "Không thấy item Sea 2-3 trong vùng quét.",
+		Dist = "m"
+	},
+	EN = {
+		Title = "Sea 2-3 Item Tracker",
+		Auto = "Auto Grab: ",
+		Hop = "Server Hop",
+		Fly = "Fly",
+		Stop = "Stop",
+		Empty = "No Sea 2-3 items found in scan range.",
+		Dist = "m"
+	}
+}
+
+-- Giảm hiệu ứng nặng để giữ FPS ổn định 40-60
+local function optimizePerformance()
+	pcall(function()
+		settings().Rendering.QualityLevel = Enum.QualityLevel.Level02
+		local lighting = game:GetService("Lighting")
+		lighting.GlobalShadows = false
+		for _, v in ipairs(workspace:GetDescendants()) do
+			if v:IsA("ParticleEmitter") or v:IsA("Trail") then
+				v.Enabled = false
+			end
+		end
+	end)
+end
+
+-- Giữ script chạy lại sau khi đổi server
+local function setupQueueOnTeleport()
+	if not Config.PersistQueue then return end
+	local queueFn = (syn and syn.queue_on_teleport) or queue_on_teleport or (fluxus and fluxus.queue_on_teleport)
+	if queueFn then
+		pcall(function()
+			queueFn([[
+				if not game:IsLoaded() then game.Loaded:Wait() end
+				-- Đặt lại code hoặc loadstring của bạn tại đây
+			]])
+		end)
+	end
+end
+
+local function stopFly()
+	if FlyConfig.ActiveConn then
+		FlyConfig.ActiveConn:Disconnect()
+		FlyConfig.ActiveConn = nil
+	end
+	FlyConfig.ActiveTarget = nil
+	FlyConfig.Busy = false
+
+	local char = player.Character
+	local humanoid = char and char:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.PlatformStand = false
+	end
+end
+
+local function getTargetPosition(inst)
+	if not inst or not inst.Parent then return nil end
+	if inst:IsA("BasePart") then
+		return inst.Position + Vector3.new(0, FlyConfig.HeightOffset, 0)
+	end
+	local part = inst:FindFirstChildWhichIsA("BasePart", true)
+	return part and (part.Position + Vector3.new(0, FlyConfig.HeightOffset, 0)) or nil
+end
+
+local function tryInteract(target)
+	local prompt = target:FindFirstChildWhichIsA("ProximityPrompt", true)
+	if prompt then
+		pcall(function() fireproximityprompt(prompt) end)
+		return
+	end
+	local click = target:FindFirstChildWhichIsA("ClickDetector", true)
+	if click then
+		pcall(function() fireclickdetector(click) end)
+	end
+end
+
+local function flyToInstance(inst, onArrived)
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local targetPos = getTargetPosition(inst)
+	if not root or not targetPos then return end
+
+	if FlyConfig.Busy and FlyConfig.ActiveTarget == inst then
+		return
+	end
+
+	stopFly()
+	FlyConfig.Busy = true
+	FlyConfig.ActiveTarget = inst
+
+	local humanoid = char:FindFirstChildOfClass("Humanoid")
+	if humanoid then
+		humanoid.PlatformStand = true
+	end
+
+	FlyConfig.ActiveConn = RunService.RenderStepped:Connect(function(dt)
+		local currentTargetPos = getTargetPosition(inst)
+		if not char or not char.Parent or not root.Parent or not currentTargetPos then
+			stopFly()
+			return
+		end
+
+		local currentPos = root.Position
+		local delta = currentTargetPos - currentPos
+		local dist = delta.Magnitude
+
+		if dist <= FlyConfig.StopDistance then
+			stopFly()
+			if onArrived then
+				onArrived()
+			end
+			return
+		end
+
+		local step = math.min(dist, FlyConfig.Speed * dt)
+		local nextPos = currentPos + delta.Unit * step
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.CFrame = CFrame.lookAt(nextPos, currentTargetPos)
+	end)
+end
+
+-- Tạo UI với ScrollingFrame
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "BF_Sea23_Tracker"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = playerGui
+
+local mainFrame = Instance.new("Frame")
+mainFrame.Size = UDim2.fromOffset(345, 320)
+mainFrame.Position = UDim2.fromOffset(20, 90)
+mainFrame.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+mainFrame.BackgroundTransparency = 0.12
+mainFrame.BorderSizePixel = 0
+mainFrame.Parent = screenGui
+
+local corner = Instance.new("UICorner")
+corner.CornerRadius = UDim.new(0, 8)
+corner.Parent = mainFrame
+
+local topBar = Instance.new("Frame")
+topBar.Size = UDim2.new(1, 0, 0, 36)
+topBar.BackgroundColor3 = Color3.fromRGB(26, 30, 40)
+topBar.BorderSizePixel = 0
+topBar.Parent = mainFrame
+
+local titleLabel = Instance.new("TextLabel")
+titleLabel.Size = UDim2.new(0.62, -10, 1, 0)
+titleLabel.Position = UDim2.fromOffset(10, 0)
+titleLabel.BackgroundTransparency = 1
+titleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+titleLabel.Font = Enum.Font.GothamBold
+titleLabel.TextSize = 13
+titleLabel.TextXAlignment = Enum.TextXAlignment.Left
+titleLabel.Text = Text.VI.Title
+titleLabel.Parent = topBar
+
+local pingLabel = Instance.new("TextLabel")
+pingLabel.Size = UDim2.new(0.35, -8, 1, 0)
+pingLabel.Position = UDim2.new(0.64, 0, 0, 0)
+pingLabel.BackgroundTransparency = 1
+pingLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+pingLabel.Font = Enum.Font.Code
+pingLabel.TextSize = 12
+pingLabel.TextXAlignment = Enum.TextXAlignment.Right
+pingLabel.Text = "0 ms"
+pingLabel.Parent = topBar
+
+-- Hàng nút điều khiển
+local controls = Instance.new("Frame")
+controls.Size = UDim2.new(1, -16, 0, 30)
+controls.Position = UDim2.fromOffset(8, 42)
+controls.BackgroundTransparency = 1
+controls.Parent = mainFrame
+
+local function makeBtn(text, xScale, wScale)
+	local btn = Instance.new("TextButton")
+	btn.Size = UDim2.new(wScale, -4, 1, 0)
+	btn.Position = UDim2.new(xScale, 2, 0, 0)
+	btn.BackgroundColor3 = Color3.fromRGB(38, 44, 58)
+	btn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	btn.Font = Enum.Font.GothamMedium
+	btn.TextSize = 11
+	btn.Text = text
+	btn.BorderSizePixel = 0
+	btn.Parent = controls
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 6)
+	c.Parent = btn
+	return btn
+end
+
+local autoBtn = makeBtn("Tự lấy: OFF", 0, 0.34)
+local stopBtn = makeBtn("Dừng", 0.34, 0.18)
+local langBtn = makeBtn("VI / EN", 0.52, 0.18)
+local hopBtn = makeBtn("Hop server", 0.70, 0.30)
+
+-- ScrollingFrame chứa danh sách item
+local listScroll = Instance.new("ScrollingFrame")
+listScroll.Name = "ItemScrollingFrame"
+listScroll.Size = UDim2.new(1, -16, 1, -84)
+listScroll.Position = UDim2.fromOffset(8, 78)
+listScroll.BackgroundColor3 = Color3.fromRGB(12, 14, 19)
+listScroll.BorderSizePixel = 0
+listScroll.ScrollBarThickness = 5
+listScroll.CanvasSize = UDim2.fromOffset(0, 0)
+listScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+listScroll.Parent = mainFrame
+
+local layout = Instance.new("UIListLayout")
+layout.Padding = UDim.new(0, 4)
+layout.SortOrder = Enum.SortOrder.LayoutOrder
+layout.Parent = listScroll
+
+local padding = Instance.new("UIPadding")
+padding.PaddingTop = UDim.new(0, 4)
+padding.PaddingBottom = UDim.new(0, 4)
+padding.PaddingLeft = UDim.new(0, 4)
+padding.PaddingRight = UDim.new(0, 4)
+padding.Parent = listScroll
+
+local function clearRows()
+	for _, child in ipairs(listScroll:GetChildren()) do
+		if child:IsA("Frame") or child:IsA("TextLabel") then
+			child:Destroy()
+		end
+	end
+end
+
+local function matchesTracked(name)
+	local lower = string.lower(name)
+	for _, kw in ipairs(Config.TrackedKeywords) do
+		if string.find(lower, string.lower(kw), 1, true) then
+			return true
+		end
+	end
+	return false
+end
+
+local function scanItems()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local found = {}
+
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if (obj:IsA("BasePart") or obj:IsA("Model") or obj:IsA("Tool")) and matchesTracked(obj.Name) then
+			local part = obj:IsA("BasePart") and obj or obj:FindFirstChildWhichIsA("BasePart", true)
+			local dist = (root and part) and math.floor((part.Position - root.Position).Magnitude) or 0
+			table.insert(found, { Name = obj.Name, Dist = dist, Instance = obj })
+		end
+	end
+
+	table.sort(found, function(a, b) return a.Dist < b.Dist end)
+
+	clearRows()
+	local dict = Text[Config.Lang]
+
+	if #found == 0 then
+		local empty = Instance.new("TextLabel")
+		empty.Size = UDim2.new(1, -8, 0, 32)
+		empty.BackgroundTransparency = 1
+		empty.TextColor3 = Color3.fromRGB(255, 255, 255)
+		empty.Font = Enum.Font.Gotham
+		empty.TextSize = 12
+		empty.Text = dict.Empty
+		empty.Parent = listScroll
+		return
+	end
+
+	for i, item in ipairs(found) do
+		local row = Instance.new("Frame")
+		row.Size = UDim2.new(1, -8, 0, 30)
+		row.BackgroundColor3 = Color3.fromRGB(24, 28, 36)
+		row.BorderSizePixel = 0
+		row.LayoutOrder = i
+		row.Parent = listScroll
+
+		local rCorner = Instance.new("UICorner")
+		rCorner.CornerRadius = UDim.new(0, 5)
+		rCorner.Parent = row
+
+		local lbl = Instance.new("TextLabel")
+		lbl.Size = UDim2.new(1, -66, 1, 0)
+		lbl.Position = UDim2.fromOffset(6, 0)
+		lbl.BackgroundTransparency = 1
+		lbl.TextColor3 = Color3.fromRGB(255, 255, 255)
+		lbl.Font = Enum.Font.Gotham
+		lbl.TextSize = 12
+		lbl.TextXAlignment = Enum.TextXAlignment.Left
+		lbl.TextTruncate = Enum.TextTruncate.AtEnd
+		lbl.Text = string.format("%s  [%d%s]", item.Name, item.Dist, dict.Dist)
+		lbl.Parent = row
+
+		local flyBtn = Instance.new("TextButton")
+		flyBtn.Size = UDim2.fromOffset(52, 22)
+		flyBtn.Position = UDim2.new(1, -58, 0.5, -11)
+		flyBtn.BackgroundColor3 = Color3.fromRGB(48, 62, 88)
+		flyBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		flyBtn.Font = Enum.Font.GothamBold
+		flyBtn.TextSize = 11
+		flyBtn.Text = dict.Fly
+		flyBtn.BorderSizePixel = 0
+		flyBtn.Parent = row
+
+		local fCorner = Instance.new("UICorner")
+		fCorner.CornerRadius = UDim.new(0, 5)
+		fCorner.Parent = flyBtn
+
+		flyBtn.MouseButton1Click:Connect(function()
+			flyToInstance(item.Instance, function()
+				tryInteract(item.Instance)
+			end)
+		end)
+	end
+
+	if Config.AutoCollect and not FlyConfig.Busy then
+		local nearest = found[1]
+		if nearest.Dist <= FlyConfig.StopDistance then
+			tryInteract(nearest.Instance)
+		else
+			flyToInstance(nearest.Instance, function()
+				tryInteract(nearest.Instance)
+			end)
+		end
+	end
+end
+
+local function refreshLabels()
+	local dict = Text[Config.Lang]
+	titleLabel.Text = dict.Title
+	autoBtn.Text = dict.Auto .. (Config.AutoCollect and "ON" or "OFF")
+	stopBtn.Text = dict.Stop
+	hopBtn.Text = dict.Hop
+end
+
+autoBtn.MouseButton1Click:Connect(function()
+	Config.AutoCollect = not Config.AutoCollect
+	if not Config.AutoCollect then
+		stopFly()
+	end
+	refreshLabels()
+end)
+
+stopBtn.MouseButton1Click:Connect(function()
+	Config.AutoCollect = false
+	stopFly()
+	refreshLabels()
+end)
+
+langBtn.MouseButton1Click:Connect(function()
+	Config.Lang = (Config.Lang == "VI") and "EN" or "VI"
+	refreshLabels()
+	scanItems()
+end)
+
+hopBtn.MouseButton1Click:Connect(function()
+	stopFly()
+	setupQueueOnTeleport()
+	pcall(function()
+		TeleportService:Teleport(game.PlaceId, player)
+	end)
+end)
+
+optimizePerformance()
+setupQueueOnTeleport()
+refreshLabels()
+
+-- Vòng lặp cập nhật ping (ms) và quét danh sách có nhịp nghỉ để giữ FPS ổn định
+task.spawn(function()
+	while screenGui.Parent do
+		local ping = 0
+		pcall(function()
+			ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+		end)
+		pingLabel.Text = string.format("%d ms", ping)
+		scanItems()
+		task.wait(Config.ScanInterval)
+	end
+end)
