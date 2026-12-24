@@ -1,0 +1,566 @@
+-- Combined Hub: Map FixLag (V1-V5) + Script 1 (SphinxHub) + Script 2 (Ink Game)
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local Stats = game:GetService("Stats")
+local Lighting = game:GetService("Lighting")
+local UserInputService = game:GetService("UserInputService")
+
+local LocalPlayer = Players.LocalPlayer
+local PlayerGui = LocalPlayer:WaitForChild("PlayerGui")
+
+local existing = PlayerGui:FindFirstChild("CombinedFixLagHub")
+if existing then
+	existing:Destroy()
+end
+
+local Scripts = {
+	Script1 = {
+		Name = "Script 1 (SphinxHub)",
+		Url = "https://raw.githubusercontent.com/owenzeke99-tech/sphinxhub_loaderhyper/refs/heads/main/cupyer.keyless",
+		Running = false,
+	},
+	Script2 = {
+		Name = "Script 2 (Ink Game)",
+		Url = "https://scriptblox.com/raw/RELEASE-Ink-Game-KEYLESS-God-Mode-Hitbox-Kill-all-rebel-and-more-by-Moondiety-44052",
+		Running = false,
+	},
+}
+
+local Versions = { "V1", "V2", "V3", "V4", "V5" }
+
+local Settings = {
+	Lang = "VI", -- "VI" | "EN"
+	FixLagVersion = "V3", -- "V1" | "V2" | "V3" | "V4" | "V5"
+	TargetFPS = 60, -- 30 | 45 | 60
+	WatchMap = true,
+	CleanSounds = false,
+	BatchSize = 250,
+	MenuOpen = true,
+}
+
+local Labels = {
+	VI = {
+		Title = "CHOP & EGG HUB + FIXLAG",
+		WatchOn = "Auto Dọn Map: BẬT",
+		WatchOff = "Auto Dọn Map: TẮT",
+		FpsMode = "FPS Cap: %d",
+		VerMode = "FixLag: %s",
+		CleanNow = "Dọn Map Ngay",
+		Restore = "Khôi Phục Đồ Họa",
+		Run1 = "Chạy Script 1 (Sphinx)",
+		Run2 = "Chạy Script 2 (Ink Game)",
+		Running = "Đang chạy...",
+		Lang = "EN",
+		ToggleOpen = "Ẩn Hub",
+		ToggleClosed = "Hub",
+	},
+	EN = {
+		Title = "CHOP & EGG HUB + FIXLAG",
+		WatchOn = "Auto Clean: ON",
+		WatchOff = "Auto Clean: OFF",
+		FpsMode = "FPS Cap: %d",
+		VerMode = "FixLag: %s",
+		CleanNow = "Clean Map Now",
+		Restore = "Restore Graphics",
+		Run1 = "Run Script 1 (Sphinx)",
+		Run2 = "Run Script 2 (Ink Game)",
+		Running = "Running...",
+		Lang = "VI",
+		ToggleOpen = "Hide Hub",
+		ToggleClosed = "Hub",
+	},
+}
+
+-- Lưu trạng thái gốc để khôi phục khi cần
+local Backup = {
+	Captured = false,
+	GlobalShadows = Lighting.GlobalShadows,
+	EnvDiffuse = Lighting.EnvironmentDiffuseScale,
+	EnvSpecular = Lighting.EnvironmentSpecularScale,
+	FogEnd = Lighting.FogEnd,
+	PostEffects = {},
+	Parts = {},
+	Decals = {},
+	Lights = {},
+	Particles = {},
+	Sounds = {},
+	Terrain = nil,
+}
+
+local function isOwnCharacter(obj)
+	local char = LocalPlayer.Character
+	return char and obj:IsDescendantOf(char)
+end
+
+local function captureBackupOnce()
+	if Backup.Captured then return end
+	Backup.Captured = true
+
+	for _, item in ipairs(Lighting:GetDescendants()) do
+		if item:IsA("PostEffect") then
+			Backup.PostEffects[item] = item.Enabled
+		end
+	end
+
+	local terrain = workspace:FindFirstChildOfClass("Terrain")
+	if terrain then
+		Backup.Terrain = {
+			Instance = terrain,
+			WaterWaveSize = terrain.WaterWaveSize,
+			WaterWaveSpeed = terrain.WaterWaveSpeed,
+			WaterReflectance = terrain.WaterReflectance,
+			WaterTransparency = terrain.WaterTransparency,
+		}
+	end
+
+	for _, obj in ipairs(workspace:GetDescendants()) do
+		if not isOwnCharacter(obj) then
+			if obj:IsA("BasePart") then
+				Backup.Parts[obj] = {
+					Material = obj.Material,
+					Reflectance = obj.Reflectance,
+					CastShadow = obj.CastShadow,
+				}
+			elseif obj:IsA("Decal") or obj:IsA("Texture") then
+				Backup.Decals[obj] = obj.Transparency
+			elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+				Backup.Lights[obj] = obj.Enabled
+			elseif obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+				Backup.Particles[obj] = obj.Enabled
+			elseif obj:IsA("Sound") and obj.Looped then
+				Backup.Sounds[obj] = obj.Volume
+			end
+		end
+	end
+end
+
+local function restoreGraphics()
+	Lighting.GlobalShadows = Backup.GlobalShadows
+	Lighting.EnvironmentDiffuseScale = Backup.EnvDiffuse
+	Lighting.EnvironmentSpecularScale = Backup.EnvSpecular
+	Lighting.FogEnd = Backup.FogEnd
+
+	for item, enabled in pairs(Backup.PostEffects) do
+		if item and item.Parent then item.Enabled = enabled end
+	end
+	for obj, data in pairs(Backup.Parts) do
+		if obj and obj.Parent then
+			obj.Material = data.Material
+			obj.Reflectance = data.Reflectance
+			obj.CastShadow = data.CastShadow
+		end
+	end
+	for obj, trans in pairs(Backup.Decals) do
+		if obj and obj.Parent then obj.Transparency = trans end
+	end
+	for obj, enabled in pairs(Backup.Lights) do
+		if obj and obj.Parent then obj.Enabled = enabled end
+	end
+	for obj, enabled in pairs(Backup.Particles) do
+		if obj and obj.Parent then obj.Enabled = enabled end
+	end
+	for obj, vol in pairs(Backup.Sounds) do
+		if obj and obj.Parent then obj.Volume = vol end
+	end
+	if Backup.Terrain and Backup.Terrain.Instance and Backup.Terrain.Instance.Parent then
+		local t = Backup.Terrain
+		t.Instance.WaterWaveSize = t.WaterWaveSize
+		t.Instance.WaterWaveSpeed = t.WaterWaveSpeed
+		t.Instance.WaterReflectance = t.WaterReflectance
+		t.Instance.WaterTransparency = t.WaterTransparency
+	end
+end
+
+local function notify(title, text)
+	pcall(function()
+		game:GetService("StarterGui"):SetCore("SendNotification", {
+			Title = title,
+			Text = text,
+			Duration = 4,
+		})
+	end)
+end
+
+local function makeDraggable(guiObject)
+	local dragging, startInput, startPos
+	local moved = false
+
+	guiObject.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = true
+			moved = false
+			startInput = input.Position
+			startPos = guiObject.Position
+		end
+	end)
+
+	UserInputService.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+			local delta = input.Position - startInput
+			if delta.Magnitude > 4 then
+				moved = true
+			end
+			guiObject.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+		end
+	end)
+
+	UserInputService.InputEnded:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging = false
+		end
+	end)
+
+	return function()
+		return moved
+	end
+end
+
+-- Tối ưu 1 instance theo phiên bản FixLag hiện tại
+local function optimizeInstanceByVersion(obj, ver)
+	if not obj or not obj.Parent or isOwnCharacter(obj) then return end
+
+	if ver == "V1" then
+		return
+	end
+
+	if obj:IsA("BasePart") then
+		obj.Material = Enum.Material.SmoothPlastic
+		obj.Reflectance = 0
+		obj.CastShadow = false
+	elseif obj:IsA("Decal") or obj:IsA("Texture") then
+		obj.Transparency = 1
+	elseif obj:IsA("PointLight") or obj:IsA("SpotLight") or obj:IsA("SurfaceLight") then
+		obj.Enabled = false
+	end
+
+	if ver == "V3" or ver == "V4" or ver == "V5" then
+		if obj:IsA("ParticleEmitter") or obj:IsA("Trail") or obj:IsA("Beam") or obj:IsA("Fire") or obj:IsA("Smoke") or obj:IsA("Sparkles") then
+			obj.Enabled = false
+		end
+	end
+
+	if ver == "V4" or ver == "V5" then
+		if Settings.CleanSounds and obj:IsA("Sound") and obj.Looped then
+			obj.Volume = 0
+		end
+	end
+
+	if ver == "V5" then
+		if obj:IsA("SurfaceGui") or obj:IsA("BillboardGui") then
+			obj.Enabled = false
+		elseif obj:IsA("Accessory") then
+			local parent = obj.Parent
+			if parent and parent:IsA("Model") and Players:GetPlayerFromCharacter(parent) then
+				obj:Destroy()
+			end
+		end
+	end
+end
+
+local function optimizeLightingByVersion(ver)
+	Lighting.GlobalShadows = false
+	if ver == "V1" then
+		for _, item in ipairs(Lighting:GetDescendants()) do
+			if item:IsA("PostEffect") then
+				item.Enabled = false
+			end
+		end
+		return
+	end
+
+	Lighting.EnvironmentDiffuseScale = 0
+	Lighting.EnvironmentSpecularScale = 0
+	Lighting.FogEnd = 1e9
+
+	for _, item in ipairs(Lighting:GetDescendants()) do
+		if item:IsA("PostEffect") then
+			item.Enabled = false
+		end
+	end
+
+	if ver == "V4" or ver == "V5" then
+		local terrain = workspace:FindFirstChildOfClass("Terrain")
+		if terrain then
+			pcall(function()
+				terrain.WaterWaveSize = 0
+				terrain.WaterWaveSpeed = 0
+				terrain.WaterReflectance = 0
+				terrain.WaterTransparency = 1
+			end)
+		end
+	end
+
+	if ver == "V5" then
+		pcall(function()
+			settings().Rendering.QualityLevel = Enum.QualityLevel.Level01
+		end)
+	end
+end
+
+local isCleaning = false
+local function cleanMapAsync()
+	if isCleaning then return end
+	isCleaning = true
+
+	local ver = Settings.FixLagVersion
+	captureBackupOnce()
+
+	task.spawn(function()
+		pcall(function()
+			if setfpscap then
+				local cap = (ver == "V5" and Settings.TargetFPS > 45) and 45 or Settings.TargetFPS
+				setfpscap(cap)
+			end
+		end)
+		optimizeLightingByVersion(ver)
+
+		if ver ~= "V1" then
+			local descendants = workspace:GetDescendants()
+			for i = 1, #descendants do
+				optimizeInstanceByVersion(descendants[i], ver)
+				if i % Settings.BatchSize == 0 then
+					RunService.Heartbeat:Wait()
+				end
+			end
+		end
+		isCleaning = false
+	end)
+end
+
+local function runRemoteScript(entry, redrawFn)
+	if entry.Running then return end
+	entry.Running = true
+	redrawFn()
+
+	task.spawn(function()
+		local ok, err = pcall(function()
+			local src = game:HttpGet(entry.Url, true)
+			local fn = loadstring(src)
+			assert(type(fn) == "function", "Loadstring không trả về hàm")
+			fn()
+		end)
+
+		entry.Running = false
+		redrawFn()
+
+		if ok then
+			notify(entry.Name, "Đã thực thi thành công.")
+		else
+			warn("[" .. entry.Name .. "] Lỗi:", err)
+			notify(entry.Name, "Lỗi tải/chạy script (xem Console F9).")
+		end
+	end)
+end
+
+-- UI
+local gui = Instance.new("ScreenGui")
+gui.Name = "CombinedFixLagHub"
+gui.ResetOnSpawn = false
+gui.Parent = PlayerGui
+
+local toggleBtn = Instance.new("TextButton")
+toggleBtn.Name = "ToggleMenuBtn"
+toggleBtn.Size = UDim2.fromOffset(82, 30)
+toggleBtn.Position = UDim2.fromScale(0.03, 0.40)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+toggleBtn.BackgroundTransparency = 0.14
+toggleBtn.BorderSizePixel = 0
+toggleBtn.Font = Enum.Font.GothamBold
+toggleBtn.TextSize = 11
+toggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+toggleBtn.Parent = gui
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 8)
+
+local toggleStroke = Instance.new("UIStroke", toggleBtn)
+toggleStroke.Color = Color3.fromRGB(255, 255, 255)
+toggleStroke.Transparency = 0.65
+
+local didToggleDrag = makeDraggable(toggleBtn)
+
+local panel = Instance.new("Frame")
+panel.Name = "MainMenu"
+panel.Size = UDim2.fromOffset(258, 316)
+panel.Position = UDim2.fromScale(0.03, 0.46)
+panel.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+panel.BackgroundTransparency = 0.14
+panel.BorderSizePixel = 0
+panel.Visible = Settings.MenuOpen
+panel.Parent = gui
+Instance.new("UICorner", panel).CornerRadius = UDim.new(0, 8)
+
+local stroke = Instance.new("UIStroke", panel)
+stroke.Color = Color3.fromRGB(255, 255, 255)
+stroke.Transparency = 0.72
+
+makeDraggable(panel)
+
+local function makeLbl(txt, y, h)
+	local l = Instance.new("TextLabel")
+	l.Size = UDim2.new(1, -16, 0, h)
+	l.Position = UDim2.fromOffset(8, y)
+	l.BackgroundTransparency = 1
+	l.Font = Enum.Font.GothamBold
+	l.TextSize = 12
+	l.TextColor3 = Color3.fromRGB(255, 255, 255)
+	l.TextXAlignment = Enum.TextXAlignment.Left
+	l.Text = txt
+	l.Parent = panel
+	return l
+end
+
+local function makeBtn(txt, y, bgColor)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(1, -16, 0, 27)
+	b.Position = UDim2.fromOffset(8, y)
+	b.BackgroundColor3 = bgColor or Color3.fromRGB(34, 38, 50)
+	b.BorderSizePixel = 0
+	b.Font = Enum.Font.GothamMedium
+	b.TextSize = 12
+	b.TextColor3 = Color3.fromRGB(255, 255, 255)
+	b.Text = txt
+	b.Parent = panel
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+	return b
+end
+
+local titleLbl = makeLbl("", 6, 20)
+local metricLbl = makeLbl("FPS: -- | Ping: -- ms | Dist: -- ms", 28, 18)
+local run1Btn = makeBtn("", 52, Color3.fromRGB(42, 72, 118))
+local run2Btn = makeBtn("", 84, Color3.fromRGB(98, 48, 66))
+local verBtn = makeBtn("", 118, Color3.fromRGB(36, 92, 78))
+local watchBtn = makeBtn("", 150)
+local fpsBtn = makeBtn("", 182)
+local cleanBtn = makeBtn("", 214)
+local restoreBtn = makeBtn("", 246, Color3.fromRGB(68, 56, 36))
+
+local langBtn = Instance.new("TextButton")
+langBtn.Size = UDim2.fromOffset(36, 20)
+langBtn.Position = UDim2.new(1, -44, 0, 6)
+langBtn.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+langBtn.BackgroundTransparency = 0.85
+langBtn.BorderSizePixel = 0
+langBtn.Font = Enum.Font.GothamBold
+langBtn.TextSize = 11
+langBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+langBtn.Parent = panel
+Instance.new("UICorner", langBtn).CornerRadius = UDim.new(0, 4)
+
+local function redraw()
+	local t = Labels[Settings.Lang]
+	titleLbl.Text = t.Title
+	run1Btn.Text = Scripts.Script1.Running and t.Running or t.Run1
+	run2Btn.Text = Scripts.Script2.Running and t.Running or t.Run2
+	verBtn.Text = string.format(t.VerMode, Settings.FixLagVersion)
+	watchBtn.Text = Settings.WatchMap and t.WatchOn or t.WatchOff
+	fpsBtn.Text = string.format(t.FpsMode, Settings.TargetFPS)
+	cleanBtn.Text = t.CleanNow
+	restoreBtn.Text = t.Restore
+	langBtn.Text = t.Lang
+	toggleBtn.Text = Settings.MenuOpen and t.ToggleOpen or t.ToggleClosed
+	panel.Visible = Settings.MenuOpen
+end
+redraw()
+
+toggleBtn.MouseButton1Click:Connect(function()
+	if didToggleDrag() then return end
+	Settings.MenuOpen = not Settings.MenuOpen
+	redraw()
+end)
+
+run1Btn.MouseButton1Click:Connect(function()
+	runRemoteScript(Scripts.Script1, redraw)
+end)
+
+run2Btn.MouseButton1Click:Connect(function()
+	runRemoteScript(Scripts.Script2, redraw)
+end)
+
+verBtn.MouseButton1Click:Connect(function()
+	local idx = table.find(Versions, Settings.FixLagVersion) or 1
+	idx = (idx % #Versions) + 1
+	Settings.FixLagVersion = Versions[idx]
+	if Settings.FixLagVersion == "V4" or Settings.FixLagVersion == "V5" then
+		Settings.CleanSounds = true
+	end
+	redraw()
+	cleanMapAsync()
+end)
+
+workspace.DescendantAdded:Connect(function(obj)
+	if Settings.WatchMap then
+		task.defer(optimizeInstanceByVersion, obj, Settings.FixLagVersion)
+	end
+end)
+
+watchBtn.MouseButton1Click:Connect(function()
+	Settings.WatchMap = not Settings.WatchMap
+	redraw()
+end)
+
+fpsBtn.MouseButton1Click:Connect(function()
+	if Settings.TargetFPS == 60 then
+		Settings.TargetFPS = 45
+	elseif Settings.TargetFPS == 45 then
+		Settings.TargetFPS = 30
+	else
+		Settings.TargetFPS = 60
+	end
+	pcall(function()
+		if setfpscap then
+			setfpscap(Settings.TargetFPS)
+		end
+	end)
+	redraw()
+end)
+
+cleanBtn.MouseButton1Click:Connect(function()
+	cleanMapAsync()
+end)
+
+restoreBtn.MouseButton1Click:Connect(function()
+	Settings.WatchMap = false
+	restoreGraphics()
+	redraw()
+	notify("FixLag", "Đã khôi phục đồ họa gốc.")
+end)
+
+langBtn.MouseButton1Click:Connect(function()
+	Settings.Lang = (Settings.Lang == "VI") and "EN" or "VI"
+	redraw()
+end)
+
+-- Tự dọn lại sau khi teleport sang server/map mới
+LocalPlayer.OnTeleport:Connect(function(state)
+	if state == Enum.TeleportState.Started then
+		task.delay(2, function()
+			if workspace.Parent then
+				cleanMapAsync()
+			end
+		end)
+	end
+end)
+
+-- Chỉ số FPS / Ping / Dist
+local frames, accum = 0, 0
+RunService.RenderStepped:Connect(function(dt)
+	frames += 1
+	accum += dt
+	if accum >= 0.5 then
+		local fps = math.floor(frames / accum)
+		local pingItem = Stats.Network.ServerStatsItem["Data Ping"]
+		local pingMs = pingItem and math.floor(pingItem:GetValue()) or 0
+
+		local char = LocalPlayer.Character
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local cam = workspace.CurrentCamera
+		local distMs = 0
+		if root and cam then
+			distMs = math.floor((cam.CFrame.Position - root.Position).Magnitude * 1.5)
+		end
+
+		metricLbl.Text = string.format("FPS: %d | Ping: %d ms | Dist: %d ms", fps, pingMs, distMs)
+		frames, accum = 0, 0
+	end
+end)
+
+cleanMapAsync()
