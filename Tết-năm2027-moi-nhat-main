@@ -1,0 +1,526 @@
+--[[ Kietsui7 Hub 🍊 Tết Chest Farm | Standalone, không thư viện ngoài
+     Lưu vào workspace của executor: Kietsui7TetChest.lua ]]
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+-------------------- DỊCH VỤ --------------------
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+local Http = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
+local RS = game:GetService("ReplicatedStorage")
+local Stats = game:GetService("Stats")
+local VirtualUser = game:GetService("VirtualUser")
+local LP = Players.LocalPlayer
+
+-------------------- CẤU HÌNH --------------------
+local FILE = "Kietsui7TetChest.lua"
+local SAVE = "Kietsui7TetChest.json"
+local SPEED = 300      -- tốc độ bay (giảm nếu bị giật ngược)
+local SEGMENT = 150    -- độ dài mỗi chặng
+
+local env = (getgenv and getgenv()) or _G
+if env.Kietsui7Stop then pcall(env.Kietsui7Stop) end
+
+local S = {Silver=false, Gold=false, Diamond=false, Hop=false,
+           FPS=false, AFK=true, Black=false}
+local total = 0
+pcall(function()
+    if isfile and isfile(SAVE) then
+        local d = Http:JSONDecode(readfile(SAVE))
+        for k in pairs(S) do
+            if d[k] ~= nil then S[k] = d[k] end
+        end
+        total = d.total or 0
+    end
+end)
+local function save()
+    pcall(function()
+        local d = table.clone(S)
+        d.total = total
+        writefile(SAVE, Http:JSONEncode(d))
+    end)
+end
+
+local alive, status = true, "Đang chờ..."
+local conns = {}
+local function bind(signal, fn)
+    local c = signal:Connect(fn)
+    table.insert(conns, c)
+    return c
+end
+
+-------------------- NHÂN VẬT & NOCLIP --------------------
+local function getChar()
+    local c = LP.Character
+    local hrp = c and c:FindFirstChild("HumanoidRootPart")
+    local hum = c and c:FindFirstChildOfClass("Humanoid")
+    if hrp and hum and hum.Health > 0 then return c, hrp, hum end
+end
+
+local flying, noclipParts = false, {}
+bind(RunService.Stepped, function()
+    if not flying then return end
+    local c, hrp = getChar()
+    if not c then return end
+    for _, p in ipairs(c:GetDescendants()) do
+        if p:IsA("BasePart") and p.CanCollide then
+            noclipParts[p] = true
+            p.CanCollide = false
+        end
+    end
+    hrp.AssemblyLinearVelocity = Vector3.zero
+end)
+
+local function stopFly()
+    flying = false
+    for p in pairs(noclipParts) do
+        if p.Parent then p.CanCollide = true end
+    end
+    table.clear(noclipParts)
+end
+
+-------------------- TÌM RƯƠNG --------------------
+local TYPES = {SilverChest="Silver", Chest1="Silver", GoldChest="Gold",
+    Chest2="Gold", DiamondChest="Diamond", Chest3="Diamond"}
+local blacklist = setmetatable({}, {__mode="k"})
+local deepCache, deepTime = {}, 0
+
+local function available(o)
+    if not o or not o:IsDescendantOf(workspace) then return false end
+    if o:GetAttribute("IsDisabled") then return false end
+    if o:IsA("BasePart") and not o.CanTouch then return false end
+    return true
+end
+
+local function posOf(o)
+    return o:IsA("BasePart") and o.Position or o:GetPivot().Position
+end
+
+local function findChest()
+    local _, hrp = getChar()
+    if not hrp then return end
+    local best, bestDist = nil, math.huge
+    local function check(o)
+        local t = TYPES[o.Name]
+        if t and S[t] and (o:IsA("BasePart") or o:IsA("Model"))
+            and available(o) and (blacklist[o] or 0) < os.clock() then
+            local d = (posOf(o) - hrp.Position).Magnitude
+            if d < bestDist then best, bestDist = o, d end
+        end
+    end
+    pcall(function()
+        local list = CollectionService:GetTagged("_ChestTagged")
+        local folder = workspace:FindFirstChild("ChestModels")
+        for _, o in ipairs(list) do check(o) end
+        if folder then
+            for _, o in ipairs(folder:GetChildren()) do check(o) end
+        end
+        -- Quét sâu dự phòng, tối đa 10 giây/lần để đỡ lag
+        if #list == 0 and not folder then
+            if os.clock() - deepTime > 10 then
+                deepTime, deepCache = os.clock(), {}
+                for _, o in ipairs(workspace:GetDescendants()) do
+                    if TYPES[o.Name] then table.insert(deepCache, o) end
+                end
+            end
+            for _, o in ipairs(deepCache) do check(o) end
+        end
+    end)
+    return best
+end
+
+-------------------- DI CHUYỂN --------------------
+local function wanted(chest)
+    local t = TYPES[chest.Name]
+    return alive and S[t] and available(chest)
+end
+
+local function flyTo(chest)
+    flying = true
+    local start = os.clock()
+    while wanted(chest) and os.clock() - start < 60 do
+        local _, hrp, hum = getChar()
+        if not hrp then break end
+        hum.Sit = false
+        local goal = posOf(chest) + Vector3.new(0, 3, 0)
+        local diff = goal - hrp.Position
+        if diff.Magnitude < 8 then return true end
+        local step = math.min(diff.Magnitude, SEGMENT)
+        local nextPos = hrp.Position + diff.Unit * step
+        local tw = TweenService:Create(hrp,
+            TweenInfo.new(step / SPEED, Enum.EasingStyle.Linear),
+            {CFrame = CFrame.new(nextPos)})
+        tw:Play()
+        while tw.PlaybackState ~= Enum.PlaybackState.Completed do
+            if not wanted(chest) or not hrp.Parent then
+                tw:Cancel()
+                return false
+            end
+            task.wait()
+        end
+        task.wait(0.05)
+        -- Bị giật ngược thì nghỉ một nhịp
+        if (hrp.Position - nextPos).Magnitude > 80 then task.wait(1) end
+    end
+    return false
+end
+
+local function collect(chest)
+    for _ = 1, 8 do
+        if not available(chest) then return true end
+        local c, hrp = getChar()
+        if not c or not S[TYPES[chest.Name]] then return false end
+        pcall(function()
+            hrp.CFrame = CFrame.new(posOf(chest))
+            if firetouchinterest then
+                local parts = chest:GetDescendants()
+                table.insert(parts, chest)
+                for _, p in ipairs(parts) do
+                    if p:IsA("BasePart") then
+                        firetouchinterest(hrp, p, 0)
+                        firetouchinterest(hrp, p, 1)
+                    end
+                end
+            end
+        end)
+        task.wait(0.2)
+    end
+    return not available(chest)
+end
+
+-------------------- SERVER HOP --------------------
+local queued = false
+local function queueScript()
+    local q = queue_on_teleport or (syn and syn.queue_on_teleport)
+    if q and not queued then
+        queued = pcall(q, ([[
+            repeat task.wait() until game:IsLoaded()
+            task.wait(3)
+            if isfile and isfile("%s") then
+                loadstring(readfile("%s"))()
+            end]]):format(FILE, FILE))
+    end
+end
+
+local visited = {[game.JobId] = true}
+local function serverHop()
+    status = "Đang đổi server..."
+    local servers = {}
+    pcall(function()
+        local url = ("https://games.roblox.com/v1/games/%d/servers/Public"
+            .. "?sortOrder=Asc&excludeFullGames=true&limit=100"):format(game.PlaceId)
+        for _, v in ipairs(Http:JSONDecode(game:HttpGet(url)).data) do
+            if not visited[v.id] and v.playing < v.maxPlayers then
+                table.insert(servers, v)
+            end
+        end
+    end)
+    table.sort(servers, function(a, b) return a.playing < b.playing end)
+    for i = 1, math.min(#servers, 5) do
+        if not (alive and S.Hop) then return end
+        local id = servers[i].id
+        visited[id] = true
+        save()
+        queueScript()
+        local ok = pcall(function()
+            local browser = RS:FindFirstChild("__ServerBrowser")
+            if browser then
+                browser:InvokeServer("teleport", id)
+            else
+                TeleportService:TeleportToPlaceInstance(game.PlaceId, id, LP)
+            end
+        end)
+        task.wait(ok and 8 or 2)
+    end
+    status = "Đổi server lỗi, thử lại sau..."
+    task.wait(10)
+end
+
+-------------------- FIX LAG & TREO MÁY --------------------
+local function lite(o)
+    pcall(function()
+        if o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Beam")
+            or o:IsA("Smoke") or o:IsA("Fire") or o:IsA("Sparkles")
+            or o:IsA("PostEffect") then
+            o.Enabled = false
+        elseif o:IsA("Decal") then
+            o.Transparency = 1
+        elseif o:IsA("BasePart") then
+            o.CastShadow = false
+            o.Material = Enum.Material.SmoothPlastic
+            o.Reflectance = 0
+            if o:IsA("MeshPart") then
+                o.RenderFidelity = Enum.RenderFidelity.Performance
+            end
+        end
+    end)
+end
+
+local lagDone = false
+local function fixLag()
+    if lagDone then return end
+    lagDone = true
+    pcall(function() Lighting.GlobalShadows = false end)
+    pcall(function() settings().Rendering.QualityLevel = 1 end)
+    for _, o in ipairs(Lighting:GetChildren()) do lite(o) end
+    bind(workspace.DescendantAdded, lite)
+    task.spawn(function()
+        for i, o in ipairs(workspace:GetDescendants()) do
+            if not alive then return end
+            lite(o)
+            if i % 500 == 0 then task.wait() end
+        end
+    end)
+end
+
+bind(LP.Idled, function()
+    if not S.AFK then return end
+    pcall(function()
+        VirtualUser:CaptureController()
+        VirtualUser:ClickButton2(Vector2.new())
+    end)
+end)
+
+-------------------- GIAO DIỆN TẾT --------------------
+local ORANGE = Color3.fromHex("#FF6600")
+local ORANGE2 = Color3.fromHex("#FF8800")
+local GOLD = Color3.fromHex("#FFD700")
+local RED = Color3.fromHex("#D7141A")
+local DARK = Color3.fromHex("#2B1003")
+
+local function new(class, props, parent)
+    local o = Instance.new(class)
+    for k, v in pairs(props) do o[k] = v end
+    o.Parent = parent
+    return o
+end
+local function round(o, r)
+    new("UICorner", {CornerRadius = UDim.new(0, r or 10)}, o)
+end
+local function stroke(o, color, th)
+    return new("UIStroke", {Color = color, Thickness = th or 2,
+        ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, o)
+end
+
+local guiParent = LP:WaitForChild("PlayerGui")
+pcall(function() guiParent = gethui and gethui() or game:GetService("CoreGui") end)
+
+local blackGui = new("ScreenGui", {Name="K7Black", ResetOnSpawn=false,
+    IgnoreGuiInset=true, DisplayOrder=998, Enabled=false}, guiParent)
+local black = new("Frame", {Size=UDim2.fromScale(1,1),
+    BackgroundColor3=Color3.new()}, blackGui)
+new("TextLabel", {Size=UDim2.new(1,0,0,30), Position=UDim2.fromScale(0,0.85),
+    BackgroundTransparency=1, TextColor3=ORANGE2, TextSize=14,
+    Font=Enum.Font.GothamBold, Text="🌙 Đang treo máy - Chúc Mừng Năm Mới 🌸"}, black)
+
+local gui = new("ScreenGui", {Name="K7Tet", ResetOnSpawn=false,
+    DisplayOrder=999}, guiParent)
+
+local main = new("Frame", {Size=UDim2.fromOffset(280,306),
+    Position=UDim2.new(0.5,-140,0.5,-153), BackgroundColor3=DARK,
+    BackgroundTransparency=0.12, ClipsDescendants=true, Active=true}, gui)
+round(main, 14)
+local glow = stroke(main, ORANGE, 3)
+local scale = new("UIScale", {}, main)
+local cam = workspace.CurrentCamera
+local function fit()
+    scale.Scale = math.clamp(cam.ViewportSize.Y / 360, 0.75, 1.15)
+end
+fit()
+bind(cam:GetPropertyChangedSignal("ViewportSize"), fit)
+
+local header = new("Frame", {Size=UDim2.new(1,0,0,38),
+    BackgroundColor3=Color3.new(1,1,1), Active=true}, main)
+round(header, 14)
+new("UIGradient", {Color=ColorSequence.new(RED, ORANGE2)}, header)
+new("TextLabel", {Size=UDim2.new(1,-44,1,0), Position=UDim2.fromOffset(8,0),
+    BackgroundTransparency=1, Text="Kietsui7 Hub 🍊 Tết Chest Farm",
+    TextColor3=Color3.new(1,1,1), TextSize=14, Font=Enum.Font.GothamBold,
+    TextXAlignment=Enum.TextXAlignment.Left}, header)
+local mini = new("TextButton", {Size=UDim2.fromOffset(32,30),
+    Position=UDim2.new(1,-36,0,4), BackgroundColor3=DARK, Text="-",
+    TextColor3=GOLD, TextSize=22, Font=Enum.Font.GothamBold}, header)
+round(mini, 8)
+
+local list = new("ScrollingFrame", {Size=UDim2.new(1,-12,0,208),
+    Position=UDim2.fromOffset(6,42), BackgroundTransparency=1,
+    BorderSizePixel=0, ScrollBarThickness=4, ScrollBarImageColor3=GOLD,
+    CanvasSize=UDim2.new(), AutomaticCanvasSize=Enum.AutomaticSize.Y}, main)
+new("UIListLayout", {Padding=UDim.new(0,5),
+    SortOrder=Enum.SortOrder.LayoutOrder}, list)
+
+local hud = new("TextLabel", {Size=UDim2.new(1,-12,0,46),
+    Position=UDim2.new(0,6,1,-52), BackgroundColor3=Color3.fromHex("#5A1E00"),
+    TextColor3=GOLD, TextSize=12, TextWrapped=true,
+    Font=Enum.Font.GothamMedium, Text="..."}, main)
+round(hud, 8)
+
+local function apply(key)
+    if key == "FPS" and S.FPS then fixLag() end
+    if key == "Black" then
+        blackGui.Enabled = S.Black
+        pcall(function() RunService:Set3dRenderingEnabled(not S.Black) end)
+    end
+end
+
+local function toggle(key, text, order)
+    local b = new("TextButton", {Size=UDim2.new(1,-6,0,36), LayoutOrder=order,
+        TextSize=13, Font=Enum.Font.GothamBold, TextColor3=Color3.new(1,1,1),
+        TextXAlignment=Enum.TextXAlignment.Left, AutoButtonColor=false}, list)
+    round(b, 9)
+    stroke(b, ORANGE2, 1)
+    local function draw()
+        b.Text = "  " .. text .. (S[key] and "   [BẬT]" or "   [TẮT]")
+        b.BackgroundColor3 = S[key] and ORANGE or Color3.fromHex("#451A06")
+    end
+    bind(b.Activated, function()
+        S[key] = not S[key]
+        draw()
+        apply(key)
+        save()
+    end)
+    draw()
+    apply(key)
+end
+
+toggle("Silver", "🍊 Rương Bạc", 1)
+toggle("Gold", "🍊 Rương Vàng", 2)
+toggle("Diamond", "🍊 Rương Kim Cương", 3)
+toggle("Hop", "🧧 Tự đổi server", 4)
+toggle("FPS", "🧨 Fix Lag Tết", 5)
+toggle("AFK", "🧧 Anti-AFK", 6)
+toggle("Black", "🌙 Ẩn màn hình", 7)
+
+local collapsed = false
+bind(mini.Activated, function()
+    collapsed = not collapsed
+    list.Visible, hud.Visible = not collapsed, not collapsed
+    main.Size = UDim2.fromOffset(280, collapsed and 38 or 306)
+    mini.Text = collapsed and "+" or "-"
+end)
+
+local float = new("TextButton", {Size=UDim2.fromOffset(62,62),
+    Position=UDim2.new(0,12,0.3,0), BackgroundColor3=Color3.new(1,1,1),
+    Text="Kietsui7\n🍊", TextSize=12, Font=Enum.Font.GothamBold,
+    TextColor3=Color3.new(1,1,1)}, gui)
+round(float, 31)
+local fStroke = stroke(float, GOLD, 3)
+local grad = new("UIGradient", {Color=ColorSequence.new(RED, ORANGE2)}, float)
+
+-- Kéo thả (cảm ứng + chuột), phân biệt chạm và kéo
+local function drag(handle, target, onTap)
+    local input, startPos, origin, moved
+    bind(handle.InputBegan, function(i)
+        if i.UserInputType == Enum.UserInputType.Touch
+            or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            input, startPos, origin, moved = i, i.Position, target.Position, false
+        end
+    end)
+    bind(UIS.InputChanged, function(i)
+        if input and (i == input
+            or (input.UserInputType == Enum.UserInputType.MouseButton1
+            and i.UserInputType == Enum.UserInputType.MouseMovement)) then
+            local d = i.Position - startPos
+            if d.Magnitude > 8 then moved = true end
+            if moved then
+                target.Position = UDim2.new(origin.X.Scale, origin.X.Offset + d.X,
+                    origin.Y.Scale, origin.Y.Offset + d.Y)
+            end
+        end
+    end)
+    bind(UIS.InputEnded, function(i)
+        if input and i.UserInputType == input.UserInputType then
+            input = nil
+            if not moved and onTap then onTap() end
+        end
+    end)
+end
+drag(header, main)
+drag(float, float, function() main.Visible = not main.Visible end)
+
+local pulse = TweenInfo.new(1, Enum.EasingStyle.Sine,
+    Enum.EasingDirection.InOut, -1, true)
+TweenService:Create(glow, pulse, {Color=GOLD}):Play()
+TweenService:Create(fStroke, pulse, {Color=ORANGE, Thickness=5}):Play()
+TweenService:Create(grad, pulse, {Rotation=180}):Play()
+
+-------------------- DỌN DẸP --------------------
+env.Kietsui7Stop = function()
+    alive = false
+    stopFly()
+    for _, c in ipairs(conns) do c:Disconnect() end
+    pcall(function() RunService:Set3dRenderingEnabled(true) end)
+    gui:Destroy()
+    blackGui:Destroy()
+end
+
+-------------------- HUD --------------------
+local frames = 0
+bind(RunService.Heartbeat, function() frames += 1 end)
+task.spawn(function()
+    local last = os.clock()
+    while alive do
+        task.wait(1)
+        local fps = math.floor(frames / (os.clock() - last) + 0.5)
+        frames, last = 0, os.clock()
+        local ping = 0
+        pcall(function()
+            ping = math.floor(Stats.Network.ServerStatsItem["Data Ping"]:GetValue())
+        end)
+        hud.Text = ("Trạng thái: %s\n🪙 Rương: %d | Ping: %dms | FPS: %d")
+            :format(status, total, ping, fps)
+    end
+end)
+
+-------------------- VÒNG FARM CHÍNH --------------------
+task.spawn(function()
+    -- Tự chọn phe sau khi đổi server
+    pcall(function()
+        if not LP.Team then
+            RS:WaitForChild("Remotes", 10).CommF_:InvokeServer("SetTeam", "Pirates")
+        end
+    end)
+    task.wait(3)
+    local empty = 0
+    while alive do
+        local ok, err = pcall(function()
+            if not (S.Silver or S.Gold or S.Diamond) then
+                status, empty = "Đang chờ bật farm...", 0
+                return
+            end
+            if not getChar() then
+                status = "Đang chờ hồi sinh..."
+                return
+            end
+            status = "Đang tìm rương..."
+            local chest = findChest()
+            if chest then
+                empty = 0
+                status = "Đang bay..."
+                if flyTo(chest) and collect(chest) then
+                    total += 1
+                    save()
+                else
+                    blacklist[chest] = os.clock() + 30
+                end
+                stopFly()
+            else
+                empty += 1
+                if S.Hop and empty >= 10 then
+                    serverHop()
+                    empty = 0
+                end
+            end
+        end)
+        if not ok then
+            stopFly()
+            warn("[Kietsui7]", err)
+        end
+        task.wait(0.3)
+    end
+end)
