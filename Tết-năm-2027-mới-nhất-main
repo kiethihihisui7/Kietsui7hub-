@@ -1,4 +1,5 @@
 -- Blox Fruits Standalone | Nhặt trái, farm rương, ESP, tiện ích. Không key, không webhook.
+-- Gộp: Menu Tết chính (nhiều hoa mai/đào/lì xì) + Menu Cyber (chuyển đổi ngay trên header) + Tính năng mới.
 
 -- ===== CẤU HÌNH: thay LINK_RAW_CUA_TOI bằng link raw của script này =====
 local RELOAD_CODE = [[
@@ -20,7 +21,7 @@ local VirtualUser = game:GetService("VirtualUser")
 
 local player = Players.LocalPlayer
 local env = (getgenv and getgenv()) or _G
-if env.KS_Cleanup then pcall(env.KS_Cleanup) end -- chạy lại thì dọn bản cũ
+if env.KS_Cleanup then pcall(env.KS_Cleanup) end
 
 local State = {
 	Fruit = false, Level = false, Chest = false, Hop = false, AFK = false, FPS = false,
@@ -29,8 +30,10 @@ local State = {
 	Speed = 200, Radius = 3000,
 	Store = false, Haki = false, Stats = false,
 	Boss = false, Near = false,
-	Skill = false, RareOnly = false, Run = false, Flowers = true,
-	TargetLevel = 9999, SeaMode = 0, -- SeaMode 0 = tự nhận diện
+	Skill = false, RareOnly = false, Run = false,
+	Flowers = true, FlowerDensity = 28, -- nhiều hoa mặc định
+	MenuTheme = "Tet", -- "Tet" (menu chính Tết) hoặc "Cyber"
+	TargetLevel = 9999, SeaMode = 0,
 }
 local Stats = { Fruit = 0, Chest = 0, Beli = 0 }
 local Whitelist = { khoibicuc91817161618 = true }
@@ -38,23 +41,24 @@ local ExtraWhitelist = {}
 
 local alive = true
 
--- Lưu nút đã bật để giữ lại sau khi đổi server
 local SETTINGS = "KS_settings.json"
 local SAVE_KEYS = { "Fruit", "Level", "Chest", "Hop", "AFK", "FPS", "EspChest", "EspPlayer",
-	"EspFruit", "Store", "Haki", "Boss", "Near", "Skill", "RareOnly", "Run", "Flowers", "TargetLevel", "SeaMode", "Speed", "Radius" }
+	"EspFruit", "Store", "Haki", "Boss", "Near", "Skill", "RareOnly", "Run", "Flowers",
+	"FlowerDensity", "MenuTheme", "TargetLevel", "SeaMode", "Speed", "Radius" }
 local function saveSettings()
 	pcall(function()
 		local data = {}
 		for _, k in ipairs(SAVE_KEYS) do data[k] = State[k] end
-		writefile(SETTINGS, game:GetService("HttpService"):JSONEncode(data))
+		writefile(SETTINGS, HttpService:JSONEncode(data))
 	end)
 end
 pcall(function()
-	local data = game:GetService("HttpService"):JSONDecode(readfile(SETTINGS))
+	local data = HttpService:JSONDecode(readfile(SETTINGS))
 	for _, k in ipairs(SAVE_KEYS) do
 		if type(data[k]) == type(State[k]) then State[k] = data[k] end
 	end
 end)
+
 local queued = false
 local conns, tasks = {}, {}
 local fruits, chests = {}, {}
@@ -90,7 +94,7 @@ end
 ---------------------------------------------------------------- Quét trái & rương
 local function partOf(obj)
 	if not obj then return end
-	if typeof(obj) == "Vector3" then return { Position = obj } end -- bay tới tọa độ
+	if typeof(obj) == "Vector3" then return { Position = obj } end
 	if obj:IsA("BasePart") then return obj end
 	local handle = obj:FindFirstChild("Handle")
 	if handle and handle:IsA("BasePart") then return handle end
@@ -99,7 +103,6 @@ local function partOf(obj)
 	end
 end
 
--- Trái rơi: Tool/Model nằm trực tiếp trong Workspace, tên có "Fruit" và có Handle
 local function isFruit(obj)
 	return obj.Parent == workspace and (obj:IsA("Tool") or obj:IsA("Model"))
 		and string.find(obj.Name, "Fruit") ~= nil
@@ -107,7 +110,6 @@ local function isFruit(obj)
 		and not obj:FindFirstChildOfClass("Humanoid")
 end
 
--- Trái hiếm (trái tự sinh thường chỉ tên "Fruit " nên không nhận ra được loại)
 local RARE = { "Dragon", "Kitsune", "Leopard", "Tiger", "Dough", "T-Rex", "Mammoth", "Spirit",
 	"Venom", "Control", "Gravity", "Yeti", "Gas" }
 local function isRare(obj)
@@ -137,7 +139,7 @@ local function chestTier(obj)
 	return "Bạc", Color3.fromRGB(215, 215, 225)
 end
 
-local showBanner, refresh -- khai báo trước, định nghĩa ở phần UI
+local showBanner, refresh, applyTheme
 
 local function scan()
 	local newFruits, newChests, seen = {}, {}, {}
@@ -146,7 +148,7 @@ local function scan()
 			table.insert(newFruits, obj)
 			if not alerted[obj] then
 				alerted[obj] = true
-				showBanner((isRare(obj) and "🌟 TRÁI HIẾM: " or "🍎 Trái mới xuất hiện: ") .. obj.Name)
+				showBanner((isRare(obj) and "🧧 TRÁI HIẾM: " or "🍎 Trái mới xuất hiện: ") .. obj.Name)
 			end
 		end
 	end
@@ -158,10 +160,11 @@ local function scan()
 		seen[obj] = true
 		if chestOk(obj) then table.insert(newChests, obj) end
 	end
-	-- Chỉ quét con trực tiếp + tag, không GetDescendants toàn map
 	for _, box in ipairs({ workspace, workspace:FindFirstChild("Chests"), workspace:FindFirstChild("ChestModels") }) do
-		for _, obj in ipairs(box:GetChildren()) do
-			if string.find(string.lower(obj.Name), "chest") then addChest(obj) end
+		if box then
+			for _, obj in ipairs(box:GetChildren()) do
+				if string.find(string.lower(obj.Name), "chest") then addChest(obj) end
+			end
 		end
 	end
 	for _, obj in ipairs(CollectionService:GetTagged("_ChestTagged")) do
@@ -224,7 +227,7 @@ end
 local function prepare(char, root, hum)
 	if holder and holder.Parent == root then return end
 	restore()
-	holder = Instance.new("BodyVelocity") -- giữ nhân vật không rơi
+	holder = Instance.new("BodyVelocity")
 	holder.Name = "KS_Hold"
 	holder.MaxForce = Vector3.new(1e9, 1e9, 1e9)
 	holder.Velocity = Vector3.zero
@@ -244,11 +247,10 @@ local function prepare(char, root, hum)
 				p.CanCollide = false
 			end
 		end
-		root.AssemblyAngularVelocity = Vector3.zero -- chống fling
+		root.AssemblyAngularVelocity = Vector3.zero
 	end)
 end
 
--- Trả về true nếu đã tới mục tiêu
 local function flyTo(target, valid)
 	local id = flightId
 	local char, root, hum = getCharacter()
@@ -266,10 +268,9 @@ local function flyTo(target, valid)
 
 		if dist < best - 3 then best, progressAt = dist, os.clock() end
 		if os.clock() > deadline or os.clock() - progressAt > 4 then
-			blacklist[target] = os.clock() + 45 -- kẹt: bỏ qua tạm
+			blacklist[target] = os.clock() + 45
 			break
 		end
-		-- Tạo lại tween khi mục tiêu di chuyển hoặc tween đã dừng
 		if not tween or (p.Position - goal).Magnitude > 5 or tween.PlaybackState ~= Enum.PlaybackState.Playing then
 			cancelTween()
 			goal = p.Position
@@ -286,8 +287,10 @@ end
 local function fruitTools()
 	local n = 0
 	for _, box in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
-		for _, t in ipairs(box:GetChildren()) do
-			if t:IsA("Tool") and t.Name:find("Fruit") then n += 1 end
+		if box then
+			for _, t in ipairs(box:GetChildren()) do
+				if t:IsA("Tool") and t.Name:find("Fruit") then n += 1 end
+			end
 		end
 	end
 	return n
@@ -304,7 +307,7 @@ local function interact(obj)
 			firetouchinterest(root, p, 1)
 		end
 	end)
-	for _, d in ipairs(obj:GetDescendants()) do -- chỉ trong mục tiêu
+	for _, d in ipairs(obj:GetDescendants()) do
 		pcall(function()
 			if d:IsA("ProximityPrompt") and fireproximityprompt then fireproximityprompt(d)
 			elseif d:IsA("ClickDetector") and fireclickdetector then fireclickdetector(d) end
@@ -316,7 +319,6 @@ local function collectFruit(fruit)
 	status = "Collecting Fruit"
 	local before = fruitTools()
 	if not flyTo(fruit, function(o) return State.Fruit and isFruit(o) end) then
-		-- Trái có thể đã tự vào túi khi chạm
 		if fruitTools() > before then Stats.Fruit += 1 end
 		return
 	end
@@ -329,14 +331,13 @@ local function collectFruit(fruit)
 	if fruit:IsDescendantOf(player) or fruitTools() > before then
 		Stats.Fruit += 1
 	elseif isFruit(fruit) then
-		blacklist[fruit] = os.clock() + 60 -- ví dụ đã có trái cùng loại
+		blacklist[fruit] = os.clock() + 60
 	end
 end
 
 local function farmChest(chest)
 	status = "Farming Chest"
 	local function valid(o)
-		-- Có trái thì bỏ rương để nhặt trái trước
 		return State.Chest and chestOk(o) and not (State.Fruit and nearest(fruits, wantFruit))
 	end
 	if not flyTo(chest, valid) then return end
@@ -353,8 +354,6 @@ local function farmChest(chest)
 end
 
 ---------------------------------------------------------------- Farm Level (Sea 1, 2, 3)
--- { cấp tối thiểu, tên quái, tên nhiệm vụ, số nhiệm vụ, x, y, z của NPC }
--- Game cập nhật thì sửa các bảng này
 local QUESTS = {
 	{ -- Sea 1
 		{1,"Bandit","BanditQuest1",1,1059,16,1550}, {10,"Monkey","JungleQuest",1,-1598,37,153},
@@ -415,7 +414,6 @@ local function getSea()
 	return PLACES[game.PlaceId] or (lv >= 1500 and 3) or (lv >= 700 and 2) or 1
 end
 
--- Tự dùng skill Z X C V (cần executor hỗ trợ VirtualInputManager)
 local skillIndex, lastSkill = 0, 0
 local function useSkill()
 	if not State.Skill or os.clock() - lastSkill < 1 then return end
@@ -494,7 +492,6 @@ local function farmLevel()
 	local questGui = main and main:FindFirstChild("Quest")
 	if not commF or not questGui then return end
 
-	-- Đổi mốc cấp thì hủy nhiệm vụ cũ
 	if questGui.Visible and acceptedQuest ~= mobName then
 		commF:InvokeServer("AbandonQuest")
 		task.wait(0.5)
@@ -510,7 +507,6 @@ local function farmLevel()
 
 	local mob = findMob(mobName)
 	if not mob then
-		-- Quái chưa tải: bay tới điểm sinh quái nếu tìm được
 		local origin = workspace:FindFirstChild("_WorldOrigin")
 		local spawns = origin and origin:FindFirstChild("EnemySpawns")
 		for _, sp in ipairs(spawns and spawns:GetChildren() or {}) do
@@ -545,7 +541,7 @@ local function farmLevel()
 		end)
 		if mobHum.Health < lastHealth then lastHealth, hitAt = mobHum.Health, os.clock() end
 		if os.clock() - hitAt > 10 then
-			blacklist[mob] = os.clock() + 30 -- đánh không trúng: đổi con khác
+			blacklist[mob] = os.clock() + 30
 			break
 		end
 		task.wait(0.15)
@@ -580,7 +576,6 @@ local function hop(force)
 			for _, s in ipairs(data.data or {}) do
 				if not visited[s.id] and s.playing < s.maxPlayers then table.insert(list, s.id) end
 			end
-			-- Kiểm tra lại sau khi chờ mạng
 			scan()
 			if not force and (not State.Hop or State.Level or State.Boss or State.Near
 				or nearest(fruits, wantFruit) or nearest(chests, chestOk)) then return end
@@ -607,7 +602,7 @@ end
 
 ---------------------------------------------------------------- ESP
 local espFolder
-local esp = {} -- [đối tượng] = { bill, hl }
+local esp = {}
 
 local function removeESP(obj)
 	local e = esp[obj]
@@ -701,7 +696,7 @@ local function updateESP()
 					string.format("%s | HP %d", plr.Name, hum.Health), Color3.fromRGB(255, 80, 80))
 			end
 		end
-		add(list, 30, 12) -- Roblox giới hạn số Highlight
+		add(list, 30, 12)
 	end
 	for obj in pairs(esp) do
 		if not keep[obj] then removeESP(obj) end
@@ -739,7 +734,7 @@ local function optimize(o)
 	if o:IsA("BasePart") then
 		tweak(o, "Material", Enum.Material.SmoothPlastic)
 		tweak(o, "CastShadow", false)
-	elseif o:IsA("Decal") then -- gồm cả Texture
+	elseif o:IsA("Decal") then
 		tweak(o, "Transparency", 1)
 	elseif o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Smoke") or o:IsA("Fire") or o:IsA("Sparkles") then
 		tweak(o, "Enabled", false)
@@ -753,7 +748,7 @@ local function setFPS(on)
 	if on then
 		tweak(Lighting, "GlobalShadows", false)
 		fpsConn = workspace.DescendantAdded:Connect(optimize)
-		spawnTask(function() -- chia nhỏ để điện thoại không bị đứng
+		spawnTask(function()
 			for i, o in ipairs(workspace:GetDescendants()) do
 				if not State.FPS then return end
 				optimize(o)
@@ -770,7 +765,7 @@ local function setFPS(on)
 	end
 end
 
----------------------------------------------------------------- Giao diện
+---------------------------------------------------------------- Giao diện (Menu Tết chính + Chuyển Cyber)
 local gui = Instance.new("ScreenGui")
 gui.Name = "KS_Standalone"
 gui.ResetOnSpawn = false
@@ -790,15 +785,31 @@ local function make(class, props, parent)
 end
 local function round(o, r) make("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o) end
 
-local GOLD = Color3.fromRGB(255, 215, 60)
-local ORANGE = Color3.fromRGB(255, 190, 210) -- nền hồng anh đào
-local DARK = Color3.fromRGB(145, 45, 85)
-local RED = Color3.fromRGB(215, 35, 75)
-local function border(o)
-	make("UIStroke", { Thickness = 3, Color = GOLD, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
-end
+local THEMES = {
+	Tet = {
+		bg = Color3.fromRGB(120, 18, 36),
+		panel = Color3.fromRGB(255, 224, 232),
+		off = Color3.fromRGB(92, 16, 30),
+		on = Color3.fromRGB(215, 35, 55),
+		danger = Color3.fromRGB(165, 10, 28),
+		accent = Color3.fromRGB(255, 215, 55),
+		text = Color3.fromRGB(255, 248, 225),
+		stroke = 3,
+		flowers = true,
+	},
+	Cyber = {
+		bg = Color3.fromRGB(16, 18, 28),
+		panel = Color3.fromRGB(22, 26, 40),
+		off = Color3.fromRGB(34, 38, 56),
+		on = Color3.fromRGB(0, 135, 200),
+		danger = Color3.fromRGB(220, 55, 70),
+		accent = Color3.fromRGB(0, 200, 255),
+		text = Color3.new(1, 1, 1),
+		stroke = 2,
+		flowers = false,
+	},
+}
 
--- Hoa mai vàng 5 cánh (vẽ bằng Frame) và hoa anh đào
 local function mai(parent, pos, size, z)
 	local f = make("Frame", { Size = UDim2.fromOffset(size, size), Position = pos, BackgroundTransparency = 1,
 		AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = z }, parent)
@@ -813,9 +824,10 @@ local function mai(parent, pos, size, z)
 		BorderSizePixel = 0, ZIndex = z }, f), size)
 	return f
 end
-local function sakura(parent, pos, size, z)
+
+local function sakura(parent, pos, size, z, glyph)
 	return make("TextLabel", { Size = UDim2.fromOffset(size, size), Position = pos, AnchorPoint = Vector2.new(0.5, 0.5),
-		BackgroundTransparency = 1, Text = "🌸", TextScaled = true, ZIndex = z }, parent)
+		BackgroundTransparency = 1, Text = glyph or "🌸", TextScaled = true, ZIndex = z }, parent)
 end
 
 local cover = make("Frame", { Size = UDim2.new(1, 0, 1, 100), Position = UDim2.fromOffset(0, -100),
@@ -828,82 +840,87 @@ local function setScreen(mode)
 	pcall(function() RunService:Set3dRenderingEnabled(mode == 0) end)
 end
 
-local vp = workspace.CurrentCamera.ViewportSize
-local main = make("Frame", { Size = UDim2.fromOffset(360, math.min(310, vp.Y - 60)), Visible = false,
-	Position = UDim2.fromOffset(75, 30), BackgroundColor3 = ORANGE, ZIndex = 2 }, gui)
-round(main, 18)
-border(main)
+-- Lớp hoa rơi toàn màn hình (nhiều bông, nhẹ)
+local screenPetals = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+	ClipsDescendants = true, ZIndex = 1 }, gui)
 
--- Lớp hoa rơi nằm dưới các nút
+local vp = workspace.CurrentCamera.ViewportSize
+local w, h = math.min(440, vp.X - 20), math.min(325, vp.Y - 60)
+local main = make("Frame", { Size = UDim2.fromOffset(w, h), Visible = false,
+	Position = UDim2.fromOffset((vp.X - w) / 2, 20), BackgroundColor3 = THEMES.Tet.bg,
+	BackgroundTransparency = 0.04, ZIndex = 2 }, gui)
+round(main, 16)
+local mainStroke = make("UIStroke", { Thickness = 3, Color = THEMES.Tet.accent, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, main)
+
+-- Lớp hoa rơi bên trong menu Tết
 local petals = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
 	ClipsDescendants = true, ZIndex = 1 }, main)
 
-local header = make("TextLabel", { Size = UDim2.new(1, 0, 0, 38), BackgroundColor3 = RED, ZIndex = 3,
-	Text = "KIETSUI8 · XUÂN", TextColor3 = GOLD, Font = Enum.Font.GothamBlack,
-	TextSize = 16, Active = true }, main)
-round(header, 18)
-sakura(header, UDim2.new(0, 22, 0.5, 0), 26, 4)
-mai(header, UDim2.new(0, 52, 0.5, 0), 24, 4)
-mai(header, UDim2.new(1, -52, 0.5, 0), 24, 4)
-local close = make("TextButton", { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -34, 0, 4),
+-- Trang trí góc Tết
+local tetDecos = {}
+local function addTetDeco(o) table.insert(tetDecos, o); return o end
+
+local header = make("TextLabel", { Size = UDim2.new(1, 0, 0, 38), BackgroundColor3 = THEMES.Tet.off, ZIndex = 3,
+	Text = "🧧 KIETSUI8 · TẾT", TextColor3 = THEMES.Tet.accent, Font = Enum.Font.GothamBlack,
+	TextSize = 15, Active = true }, main)
+round(header, 16)
+addTetDeco(sakura(header, UDim2.new(0, 20, 0.5, 0), 26, 4, "🌸"))
+addTetDeco(mai(header, UDim2.new(0, 46, 0.5, 0), 24, 4))
+addTetDeco(sakura(header, UDim2.new(1, -108, 0.5, 0), 22, 4, "🧧"))
+
+local themeBtn = make("TextButton", { Size = UDim2.fromOffset(66, 28), Position = UDim2.new(1, -100, 0, 5),
+	Text = "⚡ Cyber", BackgroundColor3 = THEMES.Tet.on, TextColor3 = THEMES.Tet.accent, ZIndex = 5,
+	Font = Enum.Font.GothamBold, TextSize = 11 }, header)
+round(themeBtn, 8)
+
+local close = make("TextButton", { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -32, 0, 4),
 	Text = "X", BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), ZIndex = 5,
 	Font = Enum.Font.GothamBold, TextSize = 15 }, header)
 
--- Tab dọc bên trái, mỗi tab một trang cuộn
+addTetDeco(mai(main, UDim2.new(0, 14, 0, 48), 28, 4))
+addTetDeco(sakura(main, UDim2.new(1, -14, 0, 48), 26, 4, "🏮"))
+addTetDeco(mai(main, UDim2.new(0, 14, 1, -50), 28, 4))
+addTetDeco(sakura(main, UDim2.new(1, -14, 1, -50), 26, 4, "🌼"))
+
 local pages, tabs, list = {}, {}, nil
+local currentTab = 1
 local function selectTab(index)
+	currentTab = index
+	local t = THEMES[State.MenuTheme] or THEMES.Tet
 	for i, page in ipairs(pages) do
 		page.Visible = i == index
-		tabs[i].BackgroundColor3 = i == index and RED or DARK
+		tabs[i].BackgroundColor3 = i == index and t.on or t.off
 	end
 end
-for i, name in ipairs({ "Farm", "ESP", "Tiện ích", "Thêm" }) do
-	tabs[i] = make("TextButton", { Size = UDim2.fromOffset(78, 34), Position = UDim2.fromOffset(6, 6 + i * 40),
-		Text = name, TextColor3 = GOLD, Font = Enum.Font.GothamBold, TextSize = 13, ZIndex = 3 }, main)
-	round(tabs[i], 12)
-	pages[i] = make("ScrollingFrame", { Size = UDim2.new(1, -96, 1, -48), Position = UDim2.fromOffset(90, 44),
-		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ZIndex = 3,
-		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, main)
-	make("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, pages[i])
+local tabNames = { "⚔ Farm", "👁 ESP", "⚙ Tiện ích", "✦ Thêm" }
+for i, name in ipairs(tabNames) do
+	tabs[i] = make("TextButton", { Size = UDim2.new(0.2, -6, 0, 32), Position = UDim2.new(0.2 * (i - 1), 4, 1, -38),
+		Text = name, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBold, TextSize = 12, ZIndex = 3 }, main)
+	round(tabs[i], 10)
+	pages[i] = make("ScrollingFrame", { Size = UDim2.new(1, -14, 1, -90), Position = UDim2.fromOffset(8, 46),
+		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ScrollBarImageColor3 = THEMES.Tet.accent,
+		ZIndex = 3, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, main)
+	make("UIGridLayout", { CellSize = UDim2.new(0.5, -7, 0, 38), CellPadding = UDim2.fromOffset(6, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder }, pages[i])
 	connect(tabs[i].Activated, function() selectTab(i) end)
 end
 selectTab(1)
 list = pages[1]
-mai(main, UDim2.new(0, 22, 1, -58), 28, 2)
-sakura(main, UDim2.new(0, 66, 1, -58), 24, 2)
 
--- Hoa rơi: tối đa 10 bông cho máy yếu
-spawnTask(function()
-	local count = 0
-	while alive do
-		if State.Flowers and main.Visible and count < 10 then
-			local x, size = math.random(), math.random(12, 20)
-			local start = UDim2.new(x, 0, 0, -20)
-			local f = math.random() < 0.5 and mai(petals, start, size, 1) or sakura(petals, start, size, 1)
-			count += 1
-			local fall = TweenService:Create(f, TweenInfo.new(math.random(5, 8), Enum.EasingStyle.Linear),
-				{ Position = UDim2.new(x + math.random(-15, 15) / 100, 0, 1, 20), Rotation = math.random(-180, 180) })
-			fall.Completed:Once(function()
-				count -= 1
-				f:Destroy()
-			end)
-			fall:Play()
-		end
-		task.wait(0.6)
-	end
-end)
-
+local allRows = {}
 local order = 0
 local function row(class, props)
 	order += 1
-	props.Size = UDim2.new(1, -8, 0, 32)
+	props.Size = UDim2.fromOffset(0, 0)
 	props.LayoutOrder = order
-	props.BackgroundColor3 = DARK
+	props.BackgroundColor3 = THEMES.Tet.off
 	props.TextColor3 = Color3.new(1, 1, 1)
 	props.Font = Enum.Font.GothamMedium
 	props.TextSize = 12
+	props.TextWrapped = true
 	local o = make(class, props, list)
 	round(o, 6)
+	table.insert(allRows, o)
 	return o
 end
 
@@ -916,9 +933,10 @@ local function button(text, onClick, getter)
 	local b = row("TextButton", { Text = text })
 	if getter then
 		table.insert(refreshers, function()
+			local t = THEMES[State.MenuTheme] or THEMES.Tet
 			local v = getter()
 			b.Text = text .. ": " .. (v and "BẬT" or "TẮT")
-			b.BackgroundColor3 = v and RED or DARK
+			b.BackgroundColor3 = v and t.on or t.off
 		end)
 	end
 	connect(b.Activated, function()
@@ -945,21 +963,19 @@ local function input(placeholder, value, onDone)
 	end)
 end
 
+-- Tab 1: Farm
 toggle("Auto Collect Fruit", "Fruit", stopFlight)
 toggle("Auto Farm Level", "Level", stopFlight)
 toggle("Auto Chest", "Chest", stopFlight)
-
 input("Tốc độ bay (50-500)", tostring(State.Speed), function(box)
 	State.Speed = math.clamp(tonumber(box.Text) or 200, 50, 500)
 	box.Text = tostring(State.Speed)
 end)
-
 toggle("Auto Server Hop", "Hop", function() emptySince = nil end)
-
--- Tính năng mới
 toggle("Auto Cất Trái", "Store")
 toggle("Auto Haki", "Haki")
 toggle("Auto Cộng Điểm", "Stats")
+
 local STAT_LIST = { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }
 local statIndex = 1
 local statBtn
@@ -980,7 +996,6 @@ spawnTask(function()
 		local ok, err = pcall(function()
 			local char = getCharacter()
 			if not char then return end
-			-- Haki vũ trang: chỉ bật khi chưa có, mua rồi mới dùng được
 			if State.Haki and not char:FindFirstChild("HasBuso") then commF("Buso") end
 
 			local data = player:FindFirstChild("Data")
@@ -993,7 +1008,7 @@ spawnTask(function()
 				for _, box in ipairs({ player:FindFirstChild("Backpack"), char }) do
 					for _, tool in ipairs(box:GetChildren()) do
 						if tool:IsA("Tool") and tool.Name:find("Fruit") and (storeRetry[tool] or 0) < os.clock() then
-							storeRetry[tool] = os.clock() + 20 -- kho đầy thì chờ rồi thử lại
+							storeRetry[tool] = os.clock() + 20
 							local base = tool.Name:gsub(" Fruit$", "")
 							commF("StoreFruit", tool:GetAttribute("OriginalName") or (base .. "-" .. base), tool)
 						end
@@ -1006,7 +1021,51 @@ spawnTask(function()
 	end
 end)
 
----------------------------------------------------------------- Tab Thêm
+-- Tab 2: ESP
+list = pages[2]
+toggle("ESP Rương", "EspChest")
+toggle("ESP Player", "EspPlayer")
+toggle("ESP Trái", "EspFruit")
+input("Bán kính ESP (studs)", tostring(State.Radius), function(box)
+	State.Radius = math.clamp(tonumber(box.Text) or 3000, 100, 20000)
+	box.Text = tostring(State.Radius)
+end)
+input("Whitelist thêm: ten1, ten2", "", function(box)
+	table.clear(ExtraWhitelist)
+	for name in box.Text:gmatch("[%w_]+") do ExtraWhitelist[name:lower()] = true end
+end)
+
+-- Tab 3: Tiện ích
+list = pages[3]
+button("Anti-AFK", function() setAFK(not State.AFK) end, function() return State.AFK end)
+button("FPS Boost", function() setFPS(not State.FPS) end, function() return State.FPS end)
+local screenBtn = button("Màn hình", function() setScreen((State.Screen + 1) % 3) end)
+table.insert(refreshers, function()
+	screenBtn.Text = "Màn hình: " .. ({ "Thường", "Đen", "Trắng" })[State.Screen + 1]
+end)
+
+toggle("Hoa rơi", "Flowers")
+local densityBtn
+densityBtn = button("Mật độ hoa", function()
+	local levels = { 16, 28, 45 }
+	local nextIdx = 1
+	for i, v in ipairs(levels) do
+		if v == State.FlowerDensity then nextIdx = i % #levels + 1 break end
+	end
+	State.FlowerDensity = levels[nextIdx]
+end)
+table.insert(refreshers, function()
+	densityBtn.Text = "Mật độ hoa: " .. State.FlowerDensity .. " bông"
+end)
+
+local statsBox = make("TextLabel", { Size = UDim2.fromOffset(195, 92), Position = UDim2.new(1, -205, 0, 40),
+	Visible = false, BackgroundColor3 = THEMES.Tet.bg, TextColor3 = Color3.new(1, 1, 1),
+	Font = Enum.Font.GothamMedium, TextSize = 12, Active = true, ZIndex = 2 }, gui)
+round(statsBox)
+local statsStroke = make("UIStroke", { Thickness = 3, Color = THEMES.Tet.accent, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, statsBox)
+button("Ẩn/Hiện thống kê", function() statsBox.Visible = not statsBox.Visible end)
+
+-- Tab 4: Thêm
 list = pages[4]
 toggle("Farm Boss", "Boss", stopFlight)
 toggle("Farm quái gần", "Near", stopFlight)
@@ -1079,15 +1138,14 @@ local function fightEnemy(mob, key)
 	end
 end
 
--- Bay tới khu quái của sea hiện tại
 local islandIndex, traveling, islandPos = 0, nil, nil
 local islandBtn
-islandBtn = button("Chọn khu quái (chạm để đổi)", function()
+islandBtn = button("Chọn khu quái", function()
 	local rows = QUESTS[getSea()]
 	islandIndex = islandIndex % #rows + 1
 	local r = rows[islandIndex]
 	islandPos = Vector3.new(r[5], r[6], r[7])
-	islandBtn.Text = "Khu: " .. r[2] .. " (cấp " .. r[1] .. ")"
+	islandBtn.Text = "Khu: " .. r[2] .. " (lv " .. r[1] .. ")"
 end)
 button("Bay tới khu đã chọn", function()
 	if not islandPos then showBanner("Hãy chọn khu trước") return end
@@ -1105,7 +1163,7 @@ button("Bay tới khu đã chọn", function()
 	end)
 end)
 
-button("Random Trái (tốn Beli)", function()
+button("Random Trái (Beli)", function()
 	spawnTask(function()
 		local ok = pcall(function()
 			game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("Cousin", "Buy")
@@ -1114,8 +1172,7 @@ button("Random Trái (tốn Beli)", function()
 	end)
 end)
 
--- Tính năng mới thêm
-input("Farm tới cấp (ví dụ 700)", tostring(State.TargetLevel), function(box)
+input("Farm tới cấp (vd 700)", tostring(State.TargetLevel), function(box)
 	State.TargetLevel = math.floor(tonumber(box.Text) or 9999)
 	box.Text = tostring(State.TargetLevel)
 end)
@@ -1130,6 +1187,88 @@ end)
 toggle("Auto Skill Z X C V", "Skill")
 toggle("Chỉ nhặt trái hiếm", "RareOnly", stopFlight)
 toggle("Chạy nhanh, nhảy cao", "Run")
+
+local infJump, bright, minutes, stopAt = false, false, 0, nil
+local brightSaved
+local function setBright(on)
+	bright = on
+	if on and not brightSaved then
+		brightSaved = { Ambient = Lighting.Ambient, Brightness = Lighting.Brightness,
+			ClockTime = Lighting.ClockTime, FogEnd = Lighting.FogEnd }
+	elseif not on and brightSaved then
+		for k, v in pairs(brightSaved) do Lighting[k] = v end
+		brightSaved = nil
+	end
+end
+button("Nhảy vô hạn", function() infJump = not infJump end, function() return infJump end)
+button("Sáng toàn map", function() setBright(not bright) end, function() return bright end)
+connect(UIS.JumpRequest, function()
+	local _, _, hum = getCharacter()
+	if infJump and hum then hum:ChangeState(Enum.HumanoidStateType.Jumping) end
+end)
+
+input("Tự dừng (phút), 0=tắt", "", function(box)
+	minutes = math.clamp(math.floor(tonumber(box.Text) or 0), 0, 600)
+	box.Text = minutes > 0 and ("Dừng sau " .. minutes .. "p") or ""
+	stopAt = minutes > 0 and os.clock() + minutes * 60 or nil
+end)
+
+local savedPos
+button("Lưu vị trí", function()
+	local _, root = getCharacter()
+	if not root then return end
+	savedPos = root.Position
+	showBanner("📍 Đã lưu vị trí")
+end)
+button("Bay về vị trí lưu", function()
+	if not savedPos then showBanner("Chưa lưu vị trí") return end
+	State.Level, State.Chest, State.Boss, State.Near, State.Fruit = false, false, false, false, false
+	stopFlight()
+	local id = flightId
+	traveling = id
+	spawnTask(function()
+		status = "Đang bay về"
+		pcall(flyTo, savedPos, function() return flightId == id end)
+		if traveling == id then
+			traveling = nil
+			if flightId == id then restore() end
+		end
+	end)
+end)
+
+local zoom, oldZoom = false, player.CameraMaxZoomDistance
+local function setZoom(on)
+	zoom = on
+	player.CameraMaxZoomDistance = on and 1000 or oldZoom
+end
+button("Zoom xa", function() setZoom(not zoom) end, function() return zoom end)
+
+local saver = false
+local function setSaver(on)
+	if not setfpscap then showBanner("Executor không hỗ trợ") return end
+	saver = on
+	setfpscap(on and 30 or 60)
+end
+button("Tiết kiệm pin", function() setSaver(not saver) end, function() return saver end)
+
+local started = os.clock()
+button("Xem Beli/giờ", function()
+	local secs = math.max(os.clock() - started, 1)
+	showBanner(string.format("Đã chơi %d phút | ~%d Beli/giờ", secs // 60, Stats.Beli * 3600 // secs))
+end)
+
+button("Copy mã server", function()
+	if not setclipboard then showBanner("Executor không hỗ trợ") return end
+	setclipboard(game.JobId)
+	showBanner("Đã copy mã server")
+end)
+input("Dán mã server", "", function(box)
+	local id = box.Text:match("^%s*([%x%-]+)%s*$")
+	if not id or #id < 30 then return end
+	if fruitTools() > 0 then showBanner("Hãy cất trái trước") return end
+	TeleportService:TeleportToPlaceInstance(game.PlaceId, id, player)
+end)
+
 button("Đổi server ngay", function()
 	if fruitTools() > 0 then showBanner("Hãy cất trái trước khi đổi server") return end
 	spawnTask(function() hop(true) end)
@@ -1139,55 +1278,12 @@ button("Vào lại server", function()
 	TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
 end)
 
--- Giữ tốc độ chạy, khôi phục khi tắt
-spawnTask(function()
-	local saved
-	while alive do
-		pcall(function()
-			local _, _, hum = getCharacter()
-			if not hum then return end
-			if State.Run then
-				if not saved or saved.hum ~= hum then
-					saved = { hum = hum, walk = hum.WalkSpeed, jump = hum.JumpPower }
-				end
-				hum.WalkSpeed, hum.JumpPower = 45, 90
-			elseif saved then
-				saved.hum.WalkSpeed, saved.hum.JumpPower = saved.walk, saved.jump
-				saved = nil
-			end
-		end)
-		task.wait(0.5)
-	end
-end)
-
-list = pages[2]
-toggle("ESP Rương", "EspChest")
-toggle("ESP Player", "EspPlayer")
-toggle("ESP Trái", "EspFruit")
-input("Bán kính ESP (studs)", tostring(State.Radius), function(box)
-	State.Radius = math.clamp(tonumber(box.Text) or 3000, 100, 20000)
-	box.Text = tostring(State.Radius)
-end)
-input("Whitelist thêm: ten1, ten2", "", function(box)
-	table.clear(ExtraWhitelist)
-	for name in box.Text:gmatch("[%w_]+") do ExtraWhitelist[name:lower()] = true end
-end)
-
-list = pages[3]
-button("Anti-AFK", function() setAFK(not State.AFK) end, function() return State.AFK end)
-button("FPS Boost", function() setFPS(not State.FPS) end, function() return State.FPS end)
-local screenBtn = button("Màn hình", function() setScreen((State.Screen + 1) % 3) end)
-table.insert(refreshers, function()
-	screenBtn.Text = "Màn hình: " .. ({ "Thường", "Đen", "Trắng" })[State.Screen + 1]
-end)
-
-local statsBox = make("TextLabel", { Size = UDim2.fromOffset(190, 92), Position = UDim2.new(1, -190, 0, 40),
-	Visible = false, BackgroundColor3 = DARK, TextColor3 = Color3.new(1, 1, 1),
-	Font = Enum.Font.GothamMedium, TextSize = 12, Active = true, ZIndex = 2 }, gui)
-round(statsBox)
-border(statsBox)
-toggle("Hoa rơi", "Flowers")
-button("Ẩn/Hiện thống kê", function() statsBox.Visible = not statsBox.Visible end)
+local function resetExtra()
+	if zoom then setZoom(false) end
+	if saver then setSaver(false) end
+	infJump, stopAt = false, nil
+	setBright(false)
+end
 
 local function stopAll()
 	State.Fruit, State.Level, State.Chest, State.Hop = false, false, false, false
@@ -1195,6 +1291,7 @@ local function stopAll()
 	State.Store, State.Haki, State.Stats = false, false, false
 	State.Boss, State.Near = false, false
 	State.Skill, State.Run, State.RareOnly = false, false, false
+	resetExtra()
 	stopFlight()
 	clearESP()
 	setAFK(false)
@@ -1203,19 +1300,21 @@ local function stopAll()
 	status = "Idle"
 	refresh()
 end
-local stopBtn = make("TextButton", { Size = UDim2.fromOffset(78, 34), Position = UDim2.new(0, 6, 1, -40), ZIndex = 3,
-	BackgroundColor3 = RED, Text = "⛔ STOP", TextColor3 = GOLD,
-	Font = Enum.Font.GothamBlack, TextSize = 13 }, main)
-round(stopBtn)
+
+local stopBtn = make("TextButton", { Size = UDim2.new(0.2, -6, 0, 32), Position = UDim2.new(0.8, 2, 1, -38),
+	ZIndex = 3, BackgroundColor3 = THEMES.Tet.danger, Text = "⛔ STOP", TextColor3 = Color3.new(1, 1, 1),
+	Font = Enum.Font.GothamBlack, TextSize = 12 }, main)
+round(stopBtn, 10)
 connect(stopBtn.Activated, function()
 	stopAll()
 	saveSettings()
 end)
 
 local banner = make("TextLabel", { Size = UDim2.new(0.7, 0, 0, 36), Position = UDim2.new(0.15, 0, 0, 4),
-	BackgroundColor3 = Color3.fromRGB(218, 37, 29), TextColor3 = Color3.fromRGB(255, 255, 0),
+	BackgroundColor3 = THEMES.Tet.bg, TextColor3 = THEMES.Tet.accent,
 	Font = Enum.Font.GothamBold, TextSize = 14, TextWrapped = true, Visible = false, ZIndex = 5 }, gui)
 round(banner)
+local bannerStroke = make("UIStroke", { Thickness = 2, Color = THEMES.Tet.accent, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, banner)
 
 local bannerId = 0
 function showBanner(text)
@@ -1228,15 +1327,87 @@ function showBanner(text)
 	end)
 end
 
-local bubble = make("TextButton", { Size = UDim2.fromOffset(54, 54), Position = UDim2.new(0, 10, 0.4, 0),
-	BackgroundColor3 = RED, Text = "TẾT", TextSize = 17, Visible = false,
-	TextColor3 = GOLD, Font = Enum.Font.GothamBlack, ZIndex = 4 }, gui)
-round(bubble, 27)
-border(bubble)
-mai(bubble, UDim2.new(1, -4, 0, 4), 24, 5)
-sakura(bubble, UDim2.new(0, 4, 1, -4), 20, 5)
+local bubble = make("TextButton", { Size = UDim2.fromOffset(56, 56), Position = UDim2.new(0, 10, 0.4, 0),
+	BackgroundColor3 = THEMES.Tet.off, Text = "🧧", TextSize = 25, Visible = false,
+	TextColor3 = THEMES.Tet.accent, Font = Enum.Font.GothamBlack, ZIndex = 4 }, gui)
+round(bubble, 28)
+local bubbleStroke = make("UIStroke", { Thickness = 3, Color = THEMES.Tet.accent, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, bubble)
+local bubbleMai = addTetDeco(mai(bubble, UDim2.new(1, -4, 0, 4), 22, 5))
+local bubbleSakura = addTetDeco(sakura(bubble, UDim2.new(0, 4, 1, -4), 18, 5, "🌸"))
 
--- Kéo thả bằng cảm ứng/chuột; chạm nhẹ = bấm
+function applyTheme()
+	local isTet = State.MenuTheme ~= "Cyber"
+	local t = isTet and THEMES.Tet or THEMES.Cyber
+	main.BackgroundColor3 = t.bg
+	mainStroke.Color = t.accent
+	mainStroke.Thickness = t.stroke
+	header.BackgroundColor3 = t.off
+	header.TextColor3 = t.accent
+	themeBtn.Text = isTet and "⚡ Cyber" or "🧧 Tết"
+	themeBtn.BackgroundColor3 = t.on
+	themeBtn.TextColor3 = t.accent
+	stopBtn.BackgroundColor3 = t.danger
+	statsBox.BackgroundColor3 = t.bg
+	statsStroke.Color = t.accent
+	statsStroke.Thickness = t.stroke
+	banner.BackgroundColor3 = t.bg
+	banner.TextColor3 = t.accent
+	bannerStroke.Color = t.accent
+	bubble.BackgroundColor3 = t.off
+	bubble.Text = isTet and "🧧" or "⚡"
+	bubbleStroke.Color = t.accent
+	bubbleStroke.Thickness = t.stroke
+	for _, d in ipairs(tetDecos) do d.Visible = isTet end
+	for _, page in ipairs(pages) do page.ScrollBarImageColor3 = t.accent end
+	for _, r in ipairs(allRows) do r.BackgroundColor3 = t.off end
+	petals.Visible = isTet and State.Flowers
+	screenPetals.Visible = isTet and State.Flowers
+	selectTab(currentTab)
+	refresh()
+end
+
+connect(themeBtn.Activated, function()
+	State.MenuTheme = (State.MenuTheme == "Cyber") and "Tet" or "Cyber"
+	applyTheme()
+	saveSettings()
+end)
+
+-- Hoa rơi dày hơn (hoa mai 5 cánh, hoa đào, hoa cúc, lì xì)
+local GLYPHS = { "🌸", "🌺", "🌼", "🧧" }
+local function spawnPetal(parent, maxCount, refCount)
+	if refCount.n >= maxCount then return end
+	refCount.n += 1
+	local x = math.random()
+	local size = math.random(14, 24)
+	local start = UDim2.new(x, 0, 0, -24)
+	local f = math.random() < 0.45 and mai(parent, start, size, 1)
+		or sakura(parent, start, size, 1, GLYPHS[math.random(#GLYPHS)])
+	local dur = math.random(4, 7) + math.random()
+	local drift = x + math.random(-22, 22) / 100
+	local tw = TweenService:Create(f, TweenInfo.new(dur, Enum.EasingStyle.Linear),
+		{ Position = UDim2.new(drift, 0, 1, 26), Rotation = math.random(-240, 240) })
+	tw.Completed:Once(function()
+		refCount.n -= 1
+		if f then f:Destroy() end
+	end)
+	tw:Play()
+end
+
+local menuPetalCount = { n = 0 }
+local screenPetalCount = { n = 0 }
+spawnTask(function()
+	while alive do
+		if State.Flowers and State.MenuTheme ~= "Cyber" then
+			local target = math.clamp(State.FlowerDensity or 28, 8, 60)
+			if main.Visible then
+				for _ = 1, 3 do spawnPetal(petals, math.max(12, target // 2), menuPetalCount) end
+			end
+			for _ = 1, 3 do spawnPetal(screenPetals, target, screenPetalCount) end
+		end
+		task.wait(0.28)
+	end
+end)
+
 local function draggable(handle, target, onTap)
 	local active, start, origin, moved
 	connect(handle.InputBegan, function(i)
@@ -1300,7 +1471,6 @@ end
 connect(player.CharacterAdded, onCharacter)
 if player.Character then onCharacter(player.Character) end
 
--- Đếm Beli tăng thêm (từ mọi nguồn)
 spawnTask(function()
 	local data = player:WaitForChild("Data", 30)
 	local beli = data and data:WaitForChild("Beli", 30)
@@ -1313,7 +1483,6 @@ spawnTask(function()
 end)
 
 ---------------------------------------------------------------- Vòng lặp
--- Quét, ESP, thống kê (throttle 0.7s cho mobile)
 local startLevel, lastLevel
 spawnTask(function()
 	while alive do
@@ -1334,12 +1503,11 @@ spawnTask(function()
 	end
 end)
 
--- Farm: trái luôn ưu tiên hơn rương
 spawnTask(function()
 	while alive do
 		local ok, err = pcall(function()
 			if not getCharacter() then status = "Idle" return end
-			if traveling == flightId then return end -- đang bay tới đảo
+			if traveling == flightId then return end
 			local fruit = State.Fruit and nearest(fruits, wantFruit)
 			local enemy, key
 			if not fruit and not State.Level then enemy, key = nextEnemy() end
@@ -1358,7 +1526,6 @@ spawnTask(function()
 	end
 end)
 
--- Hop: chỉ khi hết trái và rương liên tục 8 giây, cách nhau ít nhất 25 giây
 spawnTask(function()
 	while alive do
 		if State.Hop and not State.Level and not State.Boss and not State.Near and not nearest(fruits, wantFruit) and not nearest(chests, chestOk) and getCharacter() and fruitTools() == 0 then
@@ -1371,7 +1538,37 @@ spawnTask(function()
 	end
 end)
 
--- Khôi phục tính năng đã bật và tự chọn phe
+-- FPS, ping, đếm ngược trên tiêu đề
+local frames = 0
+connect(RunService.Heartbeat, function() frames += 1 end)
+spawnTask(function()
+	local last = os.clock()
+	while alive do
+		task.wait(1)
+		local now = os.clock()
+		local fps = math.floor(frames / (now - last) + 0.5)
+		frames, last = 0, now
+		local ping = 0
+		pcall(function() ping = math.floor(player:GetNetworkPing() * 2000) end)
+		local prefix = (State.MenuTheme == "Cyber") and "⚡ KIETSUI8" or "🧧 TẾT · KIETSUI8"
+		local text = string.format("%s | %d FPS | %d ms", prefix, fps, ping)
+		if stopAt then
+			local left = math.max(0, math.ceil((stopAt - now) / 60))
+			text ..= " | ⏱ " .. left .. "p"
+			if now >= stopAt then
+				stopAll()
+				saveSettings()
+				showBanner("⏱ Hết giờ, đã tắt tính năng")
+			end
+		end
+		header.Text = text
+		if bright then
+			Lighting.Ambient = Color3.fromRGB(180, 180, 180)
+			Lighting.Brightness, Lighting.ClockTime, Lighting.FogEnd = 2, 14, 100000
+		end
+	end
+end)
+
 if State.AFK then setAFK(true) end
 if State.FPS then
 	State.FPS = false
@@ -1384,35 +1581,35 @@ spawnTask(function()
 			:WaitForChild("CommF_", 30):InvokeServer("SetTeam", TEAM)
 	end)
 end)
-refresh()
+applyTheme()
 
----------------------------------------------------------------- Loader 1% - 100% (hiệu ứng mở menu)
+---------------------------------------------------------------- Loader 1% - 100%
 spawnTask(function()
-	local loader = make("Frame", { Size = UDim2.fromOffset(280, 130), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = RED, ZIndex = 10 }, gui)
+	local loader = make("Frame", { Size = UDim2.fromOffset(290, 132), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = THEMES.Tet.bg, ZIndex = 10 }, gui)
 	round(loader, 16)
-	border(loader)
-	make("TextLabel", { Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Text = "🧧 CHÚC MỪNG NĂM MỚI 🧧",
-		TextColor3 = GOLD, Font = Enum.Font.GothamBlack, TextSize = 15 }, loader)
-	local percent = make("TextLabel", { Size = UDim2.new(1, 0, 0, 40), Position = UDim2.fromOffset(0, 40),
+	make("UIStroke", { Thickness = 3, Color = THEMES.Tet.accent, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, loader)
+	make("TextLabel", { Size = UDim2.new(1, 0, 0, 38), BackgroundTransparency = 1, Text = "🧧 CHÚC MỪNG NĂM MỚI 🧧",
+		TextColor3 = THEMES.Tet.accent, Font = Enum.Font.GothamBlack, TextSize = 15 }, loader)
+	local percent = make("TextLabel", { Size = UDim2.new(1, 0, 0, 38), Position = UDim2.fromOffset(0, 38),
 		BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBlack,
-		TextSize = 30, Text = "1%" }, loader)
-	local barBack = make("Frame", { Size = UDim2.new(1, -30, 0, 14), Position = UDim2.fromOffset(15, 96),
-		BackgroundColor3 = DARK }, loader)
-	round(barBack, 7)
-	mai(loader, UDim2.fromOffset(20, 60), 30, 11)
-	mai(loader, UDim2.new(1, -20, 0, 60), 30, 11)
-	sakura(loader, UDim2.fromOffset(55, 62), 24, 11)
-	sakura(loader, UDim2.new(1, -55, 0, 62), 24, 11)
-	local bar = make("Frame", { Size = UDim2.fromScale(0.01, 1), BackgroundColor3 = GOLD }, barBack)
-	round(bar, 7)
+		TextSize = 29, Text = "1%" }, loader)
+	local barBack = make("Frame", { Size = UDim2.new(1, -30, 0, 13), Position = UDim2.fromOffset(15, 96),
+		BackgroundColor3 = THEMES.Tet.off }, loader)
+	round(barBack, 6)
+	mai(loader, UDim2.fromOffset(20, 62), 28, 11)
+	mai(loader, UDim2.new(1, -20, 0, 62), 28, 11)
+	sakura(loader, UDim2.fromOffset(52, 64), 22, 11, "🌸")
+	sakura(loader, UDim2.new(1, -52, 0, 64), 22, 11, "🧧")
+	local bar = make("Frame", { Size = UDim2.fromScale(0.01, 1), BackgroundColor3 = THEMES.Tet.accent }, barBack)
+	round(bar, 6)
 
 	for i = 1, 100 do
 		percent.Text = i .. "%"
 		bar.Size = UDim2.fromScale(i / 100, 1)
-		task.wait(0.03)
+		task.wait(0.025)
 	end
-	task.wait(0.3)
+	task.wait(0.25)
 	loader:Destroy()
 	main.Visible, bubble.Visible, statsBox.Visible = true, true, true
 end)
