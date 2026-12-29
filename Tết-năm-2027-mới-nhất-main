@@ -1,0 +1,1233 @@
+-- Blox Fruits Standalone | Nhặt trái, farm rương, ESP, tiện ích. Không key, không webhook.
+
+-- ===== CẤU HÌNH: thay LINK_RAW_CUA_TOI bằng link raw của script này =====
+local RELOAD_CODE = [[
+repeat task.wait() until game:IsLoaded()
+loadstring(game:HttpGet('LINK_RAW_CUA_TOI'))()
+]]
+local TEAM = "Pirates" -- "Pirates" hoặc "Marines"
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local UIS = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+local TeleportService = game:GetService("TeleportService")
+local CollectionService = game:GetService("CollectionService")
+local Lighting = game:GetService("Lighting")
+local VirtualUser = game:GetService("VirtualUser")
+
+local player = Players.LocalPlayer
+local env = (getgenv and getgenv()) or _G
+if env.KS_Cleanup then pcall(env.KS_Cleanup) end -- chạy lại thì dọn bản cũ
+
+local State = {
+	Fruit = false, Level = false, Chest = false, Hop = false, AFK = false, FPS = false,
+	EspChest = false, EspPlayer = false, EspFruit = false,
+	Screen = 0, -- 0 tắt, 1 đen, 2 trắng
+	Speed = 200, Radius = 3000,
+	Store = false, Haki = false, Stats = false,
+	Boss = false, Near = false,
+}
+local Stats = { Fruit = 0, Chest = 0, Beli = 0 }
+local Whitelist = { khoibicuc91817161618 = true }
+local ExtraWhitelist = {}
+
+local alive = true
+
+-- Lưu nút đã bật để giữ lại sau khi đổi server
+local SETTINGS = "KS_settings.json"
+local SAVE_KEYS = { "Fruit", "Level", "Chest", "Hop", "AFK", "FPS", "EspChest", "EspPlayer",
+	"EspFruit", "Store", "Haki", "Boss", "Near", "Speed", "Radius" }
+local function saveSettings()
+	pcall(function()
+		local data = {}
+		for _, k in ipairs(SAVE_KEYS) do data[k] = State[k] end
+		writefile(SETTINGS, game:GetService("HttpService"):JSONEncode(data))
+	end)
+end
+pcall(function()
+	local data = game:GetService("HttpService"):JSONDecode(readfile(SETTINGS))
+	for _, k in ipairs(SAVE_KEYS) do
+		if type(data[k]) == type(State[k]) then State[k] = data[k] end
+	end
+end)
+local queued = false
+local conns, tasks = {}, {}
+local fruits, chests = {}, {}
+local blacklist = setmetatable({}, { __mode = "k" })
+local alerted = setmetatable({}, { __mode = "k" })
+local status = "Idle"
+
+---------------------------------------------------------------- Quản lý kết nối / task
+local function connect(signal, fn)
+	local c = signal:Connect(fn)
+	table.insert(conns, c)
+	return c
+end
+
+local function spawnTask(fn)
+	local t = task.spawn(fn)
+	table.insert(tasks, t)
+	return t
+end
+
+local function disconnect(c)
+	if c then c:Disconnect() end
+	return nil
+end
+
+local function getCharacter()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if root and hum and hum.Health > 0 then return char, root, hum end
+end
+
+---------------------------------------------------------------- Quét trái & rương
+local function partOf(obj)
+	if not obj then return end
+	if typeof(obj) == "Vector3" then return { Position = obj } end -- bay tới tọa độ
+	if obj:IsA("BasePart") then return obj end
+	local handle = obj:FindFirstChild("Handle")
+	if handle and handle:IsA("BasePart") then return handle end
+	if obj:IsA("Model") then
+		return obj.PrimaryPart or obj:FindFirstChildWhichIsA("BasePart")
+	end
+end
+
+-- Trái rơi: Tool/Model nằm trực tiếp trong Workspace, tên có "Fruit" và có Handle
+local function isFruit(obj)
+	return obj.Parent == workspace and (obj:IsA("Tool") or obj:IsA("Model"))
+		and string.find(obj.Name, "Fruit") ~= nil
+		and obj:FindFirstChild("Handle") ~= nil
+		and not obj:FindFirstChildOfClass("Humanoid")
+end
+
+local function chestOk(obj)
+	local p = obj.Parent and partOf(obj)
+	return p and p.CanTouch and obj:GetAttribute("IsDisabled") ~= true
+end
+
+local function chestTier(obj)
+	local n = string.lower(obj.Name)
+	if n:find("diamond") or n:find("chest3") then return "Kim cương", Color3.fromRGB(80, 220, 255) end
+	if n:find("gold") or n:find("chest2") then return "Vàng", Color3.fromRGB(255, 200, 40) end
+	if n:find("silver") or n:find("chest1") then return "Bạc", Color3.fromRGB(215, 215, 225) end
+	local p = partOf(obj)
+	local c = p and p.Color
+	if c and c.B > 0.6 and c.B - c.R > 0.2 then return "Kim cương", Color3.fromRGB(80, 220, 255) end
+	if c and c.R > 0.6 and c.G > 0.45 and c.B < 0.4 then return "Vàng", Color3.fromRGB(255, 200, 40) end
+	return "Bạc", Color3.fromRGB(215, 215, 225)
+end
+
+local showBanner, refresh -- khai báo trước, định nghĩa ở phần UI
+
+local function scan()
+	local newFruits, newChests, seen = {}, {}, {}
+	for _, obj in ipairs(workspace:GetChildren()) do
+		if isFruit(obj) then
+			table.insert(newFruits, obj)
+			if not alerted[obj] then
+				alerted[obj] = true
+				showBanner("🍎 Trái mới xuất hiện: " .. obj.Name)
+			end
+		end
+	end
+
+	local function addChest(obj)
+		local n = string.lower(obj.Name)
+		if seen[obj] or n == "chests" or n == "chestmodels" then return end
+		if not (obj:IsA("Model") or obj:IsA("BasePart")) then return end
+		seen[obj] = true
+		if chestOk(obj) then table.insert(newChests, obj) end
+	end
+	-- Chỉ quét con trực tiếp + tag, không GetDescendants toàn map
+	for _, box in ipairs({ workspace, workspace:FindFirstChild("Chests"), workspace:FindFirstChild("ChestModels") }) do
+		for _, obj in ipairs(box:GetChildren()) do
+			if string.find(string.lower(obj.Name), "chest") then addChest(obj) end
+		end
+	end
+	for _, obj in ipairs(CollectionService:GetTagged("_ChestTagged")) do
+		if obj:IsDescendantOf(workspace) then addChest(obj) end
+	end
+	fruits, chests = newFruits, newChests
+end
+
+local function nearest(list, valid)
+	local _, root = getCharacter()
+	if not root then return end
+	local best, bestDist
+	for _, obj in ipairs(list) do
+		local p = partOf(obj)
+		if p and valid(obj) and (blacklist[obj] or 0) < os.clock() then
+			local d = (p.Position - root.Position).Magnitude
+			if not bestDist or d < bestDist then best, bestDist = obj, d end
+		end
+	end
+	return best
+end
+
+---------------------------------------------------------------- Bay & khôi phục
+local flightId = 0
+local tween, holder, noclipConn
+local collideMemory = {}
+
+local function cancelTween()
+	if tween then
+		pcall(function() tween:Cancel() tween:Destroy() end)
+		tween = nil
+	end
+end
+
+local function restore()
+	cancelTween()
+	noclipConn = disconnect(noclipConn)
+	if holder then holder:Destroy() holder = nil end
+	for part, value in pairs(collideMemory) do
+		pcall(function() part.CanCollide = value end)
+	end
+	table.clear(collideMemory)
+	pcall(function()
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		if hum then hum.PlatformStand = false hum.AutoRotate = true end
+		if root then
+			root.AssemblyLinearVelocity = Vector3.zero
+			root.AssemblyAngularVelocity = Vector3.zero
+		end
+	end)
+end
+
+local function stopFlight()
+	flightId += 1
+	restore()
+end
+
+local function prepare(char, root, hum)
+	if holder and holder.Parent == root then return end
+	restore()
+	holder = Instance.new("BodyVelocity") -- giữ nhân vật không rơi
+	holder.Name = "KS_Hold"
+	holder.MaxForce = Vector3.new(1e9, 1e9, 1e9)
+	holder.Velocity = Vector3.zero
+	holder.Parent = root
+	hum.Sit = false
+	hum.PlatformStand = true
+	hum.AutoRotate = false
+
+	local parts = {}
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("BasePart") then table.insert(parts, d) end
+	end
+	noclipConn = RunService.Stepped:Connect(function()
+		for _, p in ipairs(parts) do
+			if p.CanCollide then
+				if collideMemory[p] == nil then collideMemory[p] = true end
+				p.CanCollide = false
+			end
+		end
+		root.AssemblyAngularVelocity = Vector3.zero -- chống fling
+	end)
+end
+
+-- Trả về true nếu đã tới mục tiêu
+local function flyTo(target, valid)
+	local id = flightId
+	local char, root, hum = getCharacter()
+	local p = partOf(target)
+	if not char or not p then return false end
+	prepare(char, root, hum)
+
+	local goal, best, progressAt = nil, math.huge, os.clock()
+	local deadline = os.clock() + (p.Position - root.Position).Magnitude / State.Speed + 8
+	while alive and id == flightId do
+		p = partOf(target)
+		if not p or not valid(target) or not root.Parent or hum.Health <= 0 then break end
+		local dist = (p.Position - root.Position).Magnitude
+		if dist <= 4 then cancelTween() return true end
+
+		if dist < best - 3 then best, progressAt = dist, os.clock() end
+		if os.clock() > deadline or os.clock() - progressAt > 4 then
+			blacklist[target] = os.clock() + 45 -- kẹt: bỏ qua tạm
+			break
+		end
+		-- Tạo lại tween khi mục tiêu di chuyển hoặc tween đã dừng
+		if not tween or (p.Position - goal).Magnitude > 5 or tween.PlaybackState ~= Enum.PlaybackState.Playing then
+			cancelTween()
+			goal = p.Position
+			tween = TweenService:Create(root, TweenInfo.new(dist / State.Speed, Enum.EasingStyle.Linear),
+				{ CFrame = CFrame.new(goal) * root.CFrame.Rotation })
+			tween:Play()
+		end
+		task.wait(0.1)
+	end
+	cancelTween()
+	return false
+end
+
+local function fruitTools()
+	local n = 0
+	for _, box in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
+		for _, t in ipairs(box:GetChildren()) do
+			if t:IsA("Tool") and t.Name:find("Fruit") then n += 1 end
+		end
+	end
+	return n
+end
+
+local function interact(obj)
+	local _, root = getCharacter()
+	local p = partOf(obj)
+	if not root or not p then return end
+	pcall(function()
+		if firetouchinterest then
+			firetouchinterest(root, p, 0)
+			task.wait()
+			firetouchinterest(root, p, 1)
+		end
+	end)
+	for _, d in ipairs(obj:GetDescendants()) do -- chỉ trong mục tiêu
+		pcall(function()
+			if d:IsA("ProximityPrompt") and fireproximityprompt then fireproximityprompt(d)
+			elseif d:IsA("ClickDetector") and fireclickdetector then fireclickdetector(d) end
+		end)
+	end
+end
+
+local function collectFruit(fruit)
+	status = "Collecting Fruit"
+	local before = fruitTools()
+	if not flyTo(fruit, function(o) return State.Fruit and isFruit(o) end) then
+		-- Trái có thể đã tự vào túi khi chạm
+		if fruitTools() > before then Stats.Fruit += 1 end
+		return
+	end
+	local id, limit = flightId, os.clock() + 3
+	while id == flightId and isFruit(fruit) and os.clock() < limit do
+		interact(fruit)
+		task.wait(0.4)
+	end
+	task.wait(0.3)
+	if fruit:IsDescendantOf(player) or fruitTools() > before then
+		Stats.Fruit += 1
+	elseif isFruit(fruit) then
+		blacklist[fruit] = os.clock() + 60 -- ví dụ đã có trái cùng loại
+	end
+end
+
+local function farmChest(chest)
+	status = "Farming Chest"
+	local function valid(o)
+		-- Có trái thì bỏ rương để nhặt trái trước
+		return State.Chest and chestOk(o) and not (State.Fruit and nearest(fruits, isFruit))
+	end
+	if not flyTo(chest, valid) then return end
+	local id, limit = flightId, os.clock() + 2
+	while id == flightId and chestOk(chest) and os.clock() < limit do
+		interact(chest)
+		task.wait(0.25)
+	end
+	if not chestOk(chest) then
+		if id == flightId then Stats.Chest += 1 end
+	else
+		blacklist[chest] = os.clock() + 45
+	end
+end
+
+---------------------------------------------------------------- Farm Level (Sea 1, cấp 1-374)
+-- { cấp tối thiểu, tên quái, tên nhiệm vụ, số nhiệm vụ, vị trí NPC }
+-- Game cập nhật thì sửa bảng này
+local QUESTS = {
+	{ 1, "Bandit", "BanditQuest1", 1, Vector3.new(1059, 16, 1550) },
+	{ 10, "Monkey", "JungleQuest", 1, Vector3.new(-1598, 37, 153) },
+	{ 15, "Gorilla", "JungleQuest", 2, Vector3.new(-1598, 37, 153) },
+	{ 30, "Pirate", "BuggyQuest1", 1, Vector3.new(-1141, 5, 3828) },
+	{ 40, "Brute", "BuggyQuest1", 2, Vector3.new(-1141, 5, 3828) },
+	{ 60, "Desert Bandit", "DesertQuest", 1, Vector3.new(894, 7, 4392) },
+	{ 75, "Desert Officer", "DesertQuest", 2, Vector3.new(894, 7, 4392) },
+	{ 90, "Snow Bandit", "SnowQuest", 1, Vector3.new(1389, 88, -1298) },
+	{ 100, "Snowman", "SnowQuest", 2, Vector3.new(1389, 88, -1298) },
+	{ 120, "Chief Petty Officer", "MarineQuest2", 1, Vector3.new(-5039, 28, 4324) },
+	{ 150, "Sky Bandit", "SkyQuest", 1, Vector3.new(-4839, 718, -2620) },
+	{ 175, "Dark Master", "SkyQuest", 2, Vector3.new(-4839, 718, -2620) },
+	{ 190, "Prisoner", "PrisonerQuest", 1, Vector3.new(5308, 2, 475) },
+	{ 210, "Dangerous Prisoner", "PrisonerQuest", 2, Vector3.new(5308, 2, 475) },
+	{ 250, "Toga Warrior", "ColosseumQuest", 1, Vector3.new(-1580, 7, -2986) },
+	{ 275, "Gladiator", "ColosseumQuest", 2, Vector3.new(-1580, 7, -2986) },
+	{ 300, "Military Soldier", "MagmaQuest", 1, Vector3.new(-5313, 11, 8515) },
+	{ 325, "Military Spy", "MagmaQuest", 2, Vector3.new(-5313, 11, 8515) },
+}
+local acceptedQuest
+
+local function sameName(name, mob)
+	return name == mob or name:sub(1, #mob + 2) == mob .. " ["
+end
+
+local function findMob(mob)
+	local folder = workspace:FindFirstChild("Enemies")
+	local _, root = getCharacter()
+	if not folder or not root then return end
+	local best, bestDist
+	for _, m in ipairs(folder:GetChildren()) do
+		local hum = m:FindFirstChildOfClass("Humanoid")
+		local hrp = m:FindFirstChild("HumanoidRootPart")
+		if hum and hrp and hum.Health > 0 and sameName(m.Name, mob) and (blacklist[m] or 0) < os.clock() then
+			local d = (hrp.Position - root.Position).Magnitude
+			if not bestDist or d < bestDist then best, bestDist = m, d end
+		end
+	end
+	return best
+end
+
+local function equipWeapon(char, hum)
+	local tool = char:FindFirstChildOfClass("Tool")
+	if tool and (tool.ToolTip == "Melee" or tool.ToolTip == "Sword") then return tool end
+	local bag = player:FindFirstChild("Backpack")
+	for _, kind in ipairs({ "Melee", "Sword" }) do
+		for _, t in ipairs(bag and bag:GetChildren() or {}) do
+			if t:IsA("Tool") and t.ToolTip == kind then
+				hum:EquipTool(t)
+				return t
+			end
+		end
+	end
+end
+
+local function farmLevel()
+	status = "Farming Level"
+	local data = player:FindFirstChild("Data")
+	local level = data and data:FindFirstChild("Level")
+	if not level then return end
+	if level.Value >= 375 then
+		State.Level = false
+		refresh()
+		showBanner("Farm level mới hỗ trợ Sea 1 tới cấp 374")
+		return
+	end
+	local q
+	for _, row in ipairs(QUESTS) do
+		if level.Value >= row[1] then q = row end
+	end
+	local mobName, questName, questId, npcPos = q[2], q[3], q[4], q[5]
+	local function active()
+		return State.Level and not (State.Fruit and nearest(fruits, isFruit))
+	end
+
+	local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+	local commF = remotes and remotes:FindFirstChild("CommF_")
+	local main = player.PlayerGui:FindFirstChild("Main")
+	local questGui = main and main:FindFirstChild("Quest")
+	if not commF or not questGui then return end
+
+	-- Đổi mốc cấp thì hủy nhiệm vụ cũ
+	if questGui.Visible and acceptedQuest ~= mobName then
+		commF:InvokeServer("AbandonQuest")
+		task.wait(0.5)
+	end
+	if not questGui.Visible then
+		if flyTo(npcPos, active) then
+			commF:InvokeServer("StartQuest", questName, questId)
+			acceptedQuest = mobName
+			task.wait(0.5)
+		end
+		return
+	end
+
+	local mob = findMob(mobName)
+	if not mob then
+		-- Quái chưa tải: bay tới điểm sinh quái nếu tìm được
+		local origin = workspace:FindFirstChild("_WorldOrigin")
+		local spawns = origin and origin:FindFirstChild("EnemySpawns")
+		for _, sp in ipairs(spawns and spawns:GetChildren() or {}) do
+			if sp:IsA("BasePart") and sameName(sp.Name, mobName) then
+				flyTo(sp.Position + Vector3.new(0, 20, 0), function()
+					return active() and not findMob(mobName)
+				end)
+				break
+			end
+		end
+		return
+	end
+
+	local mobRoot = mob:FindFirstChild("HumanoidRootPart")
+	local mobHum = mob:FindFirstChildOfClass("Humanoid")
+	local offset = Vector3.new(0, 8, 0)
+	if not flyTo(mobRoot.Position + offset, active) then return end
+
+	local id = flightId
+	local lastHealth, hitAt = mobHum.Health, os.clock()
+	while id == flightId and active() and questGui.Visible and mob.Parent and mobRoot.Parent and mobHum.Health > 0 do
+		local char, root, hum = getCharacter()
+		if not char then break end
+		prepare(char, root, hum)
+		root.CFrame = CFrame.new(mobRoot.Position + offset) * CFrame.Angles(-math.pi / 2, 0, 0)
+		local tool = equipWeapon(char, hum)
+		if tool then tool:Activate() end
+		pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton1(Vector2.new(0, 0))
+		end)
+		if mobHum.Health < lastHealth then lastHealth, hitAt = mobHum.Health, os.clock() end
+		if os.clock() - hitAt > 10 then
+			blacklist[mob] = os.clock() + 30 -- đánh không trúng: đổi con khác
+			break
+		end
+		task.wait(0.15)
+	end
+end
+
+---------------------------------------------------------------- Server Hop
+local FILE = "KS_visited.json"
+local visited = {}
+pcall(function()
+	local data = HttpService:JSONDecode(readfile(FILE))
+	if os.time() - data.time < 3600 then visited = data.ids end
+end)
+local lastHop, emptySince = os.clock(), nil
+
+local function saveVisited()
+	pcall(function() writefile(FILE, HttpService:JSONEncode({ time = os.time(), ids = visited })) end)
+end
+
+local function hop()
+	lastHop = os.clock()
+	visited[game.JobId] = true
+	saveVisited()
+	local ok, err = pcall(function()
+		local cursor = ""
+		for _ = 1, 3 do
+			local url = "https://games.roblox.com/v1/games/" .. game.PlaceId
+				.. "/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100"
+			if cursor ~= "" then url ..= "&cursor=" .. cursor end
+			local data = HttpService:JSONDecode(game:HttpGet(url))
+			local list = {}
+			for _, s in ipairs(data.data or {}) do
+				if not visited[s.id] and s.playing < s.maxPlayers then table.insert(list, s.id) end
+			end
+			-- Kiểm tra lại sau khi chờ mạng
+			scan()
+			if not State.Hop or State.Level or State.Boss or State.Near or nearest(fruits, isFruit) or nearest(chests, chestOk) then return end
+			if #list > 0 then
+				local id = list[math.random(#list)]
+				visited[id] = true
+				saveVisited()
+				local queueFn = queue_on_teleport or (syn and syn.queue_on_teleport)
+					or (fluxus and fluxus.queue_on_teleport)
+				if queueFn and not queued and not RELOAD_CODE:find("LINK_RAW_CUA_TOI") then
+					queueFn(RELOAD_CODE)
+					queued = true
+				end
+				TeleportService:TeleportToPlaceInstance(game.PlaceId, id, player)
+				return
+			end
+			cursor = data.nextPageCursor
+			if not cursor then return end
+			task.wait(1)
+		end
+	end)
+	if not ok then warn("[KS] Hop lỗi:", err) end
+end
+
+---------------------------------------------------------------- ESP
+local espFolder
+local esp = {} -- [đối tượng] = { bill, hl }
+
+local function removeESP(obj)
+	local e = esp[obj]
+	if not e then return end
+	e.bill:Destroy()
+	if e.hl then e.hl:Destroy() end
+	esp[obj] = nil
+end
+
+local function clearESP()
+	for obj in pairs(esp) do removeESP(obj) end
+end
+
+local function drawESP(obj, part, text, color, highlight)
+	local e = esp[obj]
+	if not e then
+		local bill = Instance.new("BillboardGui")
+		bill.Size = UDim2.fromOffset(160, 30)
+		bill.AlwaysOnTop = true
+		bill.StudsOffset = Vector3.new(0, 3, 0)
+		local label = Instance.new("TextLabel")
+		label.Size = UDim2.fromScale(1, 1)
+		label.BackgroundTransparency = 1
+		label.Font = Enum.Font.GothamBold
+		label.TextSize = 11
+		label.TextStrokeTransparency = 0.3
+		label.Parent = bill
+		bill.Parent = espFolder
+		e = { bill = bill, label = label }
+		esp[obj] = e
+	end
+	e.bill.Adornee = part
+	e.label.Text = text
+	e.label.TextColor3 = color
+	if highlight and not e.hl then
+		local hl = Instance.new("Highlight")
+		hl.FillTransparency = 0.7
+		hl.FillColor = color
+		hl.Adornee = obj
+		hl.Parent = espFolder
+		e.hl = hl
+	elseif not highlight and e.hl then
+		e.hl:Destroy()
+		e.hl = nil
+	end
+end
+
+local function updateESP()
+	local _, root = getCharacter()
+	if not root then clearESP() return end
+	local keep = {}
+	local function add(list, limit, hlLimit)
+		table.sort(list, function(a, b) return a.dist < b.dist end)
+		for i = 1, math.min(limit, #list) do
+			local v = list[i]
+			keep[v.obj] = true
+			drawESP(v.obj, v.part, v.text, v.color, i <= hlLimit)
+		end
+	end
+	local function entry(list, obj, part, name, color)
+		local d = part and (part.Position - root.Position).Magnitude
+		if d and d <= State.Radius then
+			table.insert(list, { obj = obj, part = part, dist = d, color = color,
+				text = string.format("%s [%d studs]", name, d) })
+		end
+	end
+
+	if State.EspChest then
+		local list = {}
+		for _, c in ipairs(chests) do
+			local tier, color = chestTier(c)
+			entry(list, c, partOf(c), "Rương " .. tier, color)
+		end
+		add(list, 25, 0)
+	end
+	if State.EspFruit then
+		local list = {}
+		for _, f in ipairs(fruits) do
+			entry(list, f, partOf(f), f.Name, Color3.fromRGB(255, 90, 220))
+		end
+		add(list, 10, 5)
+	end
+	if State.EspPlayer then
+		local list = {}
+		for _, plr in ipairs(Players:GetPlayers()) do
+			local key = plr.Name:lower()
+			local char = plr.Character
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			if plr ~= player and hum and not Whitelist[key] and not ExtraWhitelist[key] then
+				entry(list, char, char:FindFirstChild("HumanoidRootPart"),
+					string.format("%s | HP %d", plr.Name, hum.Health), Color3.fromRGB(255, 80, 80))
+			end
+		end
+		add(list, 30, 12) -- Roblox giới hạn số Highlight
+	end
+	for obj in pairs(esp) do
+		if not keep[obj] then removeESP(obj) end
+	end
+end
+
+---------------------------------------------------------------- Tiện ích
+local afkConn, fpsConn
+local fpsMemory = setmetatable({}, { __mode = "k" })
+
+local function setAFK(on)
+	State.AFK = on
+	afkConn = disconnect(afkConn)
+	if on then
+		afkConn = player.Idled:Connect(function()
+			pcall(function()
+				VirtualUser:CaptureController()
+				VirtualUser:ClickButton2(Vector2.new())
+			end)
+		end)
+	end
+end
+
+local function tweak(obj, prop, value)
+	pcall(function()
+		local old = obj[prop]
+		if old == value then return end
+		fpsMemory[obj] = fpsMemory[obj] or {}
+		if fpsMemory[obj][prop] == nil then fpsMemory[obj][prop] = old end
+		obj[prop] = value
+	end)
+end
+
+local function optimize(o)
+	if o:IsA("BasePart") then
+		tweak(o, "Material", Enum.Material.SmoothPlastic)
+		tweak(o, "CastShadow", false)
+	elseif o:IsA("Decal") then -- gồm cả Texture
+		tweak(o, "Transparency", 1)
+	elseif o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Smoke") or o:IsA("Fire") or o:IsA("Sparkles") then
+		tweak(o, "Enabled", false)
+	end
+end
+
+local function setFPS(on)
+	if State.FPS == on then return end
+	State.FPS = on
+	fpsConn = disconnect(fpsConn)
+	if on then
+		tweak(Lighting, "GlobalShadows", false)
+		fpsConn = workspace.DescendantAdded:Connect(optimize)
+		spawnTask(function() -- chia nhỏ để điện thoại không bị đứng
+			for i, o in ipairs(workspace:GetDescendants()) do
+				if not State.FPS then return end
+				optimize(o)
+				if i % 400 == 0 then task.wait() end
+			end
+		end)
+	else
+		for obj, props in pairs(fpsMemory) do
+			for prop, value in pairs(props) do
+				pcall(function() obj[prop] = value end)
+			end
+		end
+		table.clear(fpsMemory)
+	end
+end
+
+---------------------------------------------------------------- Giao diện
+local gui = Instance.new("ScreenGui")
+gui.Name = "KS_Standalone"
+gui.ResetOnSpawn = false
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 999
+if not pcall(function() gui.Parent = gethui and gethui() or game:GetService("CoreGui") end) then
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
+espFolder = Instance.new("Folder")
+espFolder.Parent = gui
+
+local function make(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+local function round(o, r) make("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o) end
+
+local GOLD = Color3.fromRGB(255, 215, 60)
+local ORANGE = Color3.fromRGB(245, 120, 15)
+local DARK = Color3.fromRGB(170, 70, 5)
+local RED = Color3.fromRGB(205, 30, 30)
+local function border(o)
+	make("UIStroke", { Thickness = 3, Color = GOLD, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
+end
+
+local cover = make("Frame", { Size = UDim2.new(1, 0, 1, 100), Position = UDim2.fromOffset(0, -100),
+	Visible = false, ZIndex = 0, BorderSizePixel = 0 }, gui)
+
+local function setScreen(mode)
+	State.Screen = mode
+	cover.Visible = mode ~= 0
+	cover.BackgroundColor3 = mode == 2 and Color3.new(1, 1, 1) or Color3.new()
+	pcall(function() RunService:Set3dRenderingEnabled(mode == 0) end)
+end
+
+local vp = workspace.CurrentCamera.ViewportSize
+local main = make("Frame", { Size = UDim2.fromOffset(310, math.min(300, vp.Y - 70)), Visible = false,
+	Position = UDim2.fromOffset(75, 40), BackgroundColor3 = ORANGE, ZIndex = 2 }, gui)
+round(main, 14)
+border(main)
+
+local header = make("TextLabel", { Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = RED,
+	Text = "🧧 KIETSUI8 - TẾT 🧧", TextColor3 = GOLD, Font = Enum.Font.GothamBlack,
+	TextSize = 15, Active = true }, main)
+round(header, 14)
+local close = make("TextButton", { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -33, 0, 2),
+	Text = "X", BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1),
+	Font = Enum.Font.GothamBold, TextSize = 15 }, header)
+
+-- 3 tab: mỗi tab một trang cuộn
+local pages, tabs, list = {}, {}, nil
+local function selectTab(index)
+	for i, page in ipairs(pages) do
+		page.Visible = i == index
+		tabs[i].BackgroundColor3 = i == index and RED or DARK
+	end
+end
+for i, name in ipairs({ "Farm", "ESP", "Tiện ích", "Thêm" }) do
+	tabs[i] = make("TextButton", { Size = UDim2.new(1 / 4, -6, 0, 28), Position = UDim2.new((i - 1) / 4, 3, 0, 38),
+		Text = name, TextColor3 = GOLD, Font = Enum.Font.GothamBold, TextSize = 13 }, main)
+	round(tabs[i])
+	pages[i] = make("ScrollingFrame", { Size = UDim2.new(1, -12, 1, -110), Position = UDim2.fromOffset(6, 70),
+		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
+		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, main)
+	make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, pages[i])
+	connect(tabs[i].Activated, function() selectTab(i) end)
+end
+selectTab(1)
+list = pages[1]
+
+local order = 0
+local function row(class, props)
+	order += 1
+	props.Size = UDim2.new(1, -8, 0, 32)
+	props.LayoutOrder = order
+	props.BackgroundColor3 = DARK
+	props.TextColor3 = Color3.new(1, 1, 1)
+	props.Font = Enum.Font.GothamMedium
+	props.TextSize = 12
+	local o = make(class, props, list)
+	round(o, 6)
+	return o
+end
+
+local refreshers = {}
+function refresh()
+	for _, f in ipairs(refreshers) do f() end
+end
+
+local function button(text, onClick, getter)
+	local b = row("TextButton", { Text = text })
+	if getter then
+		table.insert(refreshers, function()
+			local v = getter()
+			b.Text = text .. ": " .. (v and "BẬT" or "TẮT")
+			b.BackgroundColor3 = v and RED or DARK
+		end)
+	end
+	connect(b.Activated, function()
+		local ok, err = pcall(onClick)
+		if not ok then warn("[KS]", err) end
+		refresh()
+		saveSettings()
+	end)
+	return b
+end
+
+local function toggle(text, key, after)
+	button(text, function()
+		State[key] = not State[key]
+		if after then after(State[key]) end
+	end, function() return State[key] end)
+end
+
+local function input(placeholder, value, onDone)
+	local box = row("TextBox", { PlaceholderText = placeholder, Text = value, ClearTextOnFocus = false })
+	connect(box.FocusLost, function()
+		pcall(onDone, box)
+		saveSettings()
+	end)
+end
+
+toggle("Auto Collect Fruit", "Fruit", stopFlight)
+toggle("Auto Farm Level", "Level", stopFlight)
+toggle("Auto Chest", "Chest", stopFlight)
+
+input("Tốc độ bay (50-500)", tostring(State.Speed), function(box)
+	State.Speed = math.clamp(tonumber(box.Text) or 200, 50, 500)
+	box.Text = tostring(State.Speed)
+end)
+
+toggle("Auto Server Hop", "Hop", function() emptySince = nil end)
+
+-- Tính năng mới
+toggle("Auto Cất Trái", "Store")
+toggle("Auto Haki", "Haki")
+toggle("Auto Cộng Điểm", "Stats")
+local STAT_LIST = { "Melee", "Defense", "Sword", "Gun", "Demon Fruit" }
+local statIndex = 1
+local statBtn
+statBtn = button("Cộng vào: Melee", function()
+	statIndex = statIndex % #STAT_LIST + 1
+	statBtn.Text = "Cộng vào: " .. STAT_LIST[statIndex]
+end)
+
+local storeRetry = setmetatable({}, { __mode = "k" })
+local function commF(...)
+	local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
+	local remote = remotes and remotes:FindFirstChild("CommF_")
+	if remote then return remote:InvokeServer(...) end
+end
+
+spawnTask(function()
+	while alive do
+		local ok, err = pcall(function()
+			local char = getCharacter()
+			if not char then return end
+			-- Haki vũ trang: chỉ bật khi chưa có, mua rồi mới dùng được
+			if State.Haki and not char:FindFirstChild("HasBuso") then commF("Buso") end
+
+			local data = player:FindFirstChild("Data")
+			local points = data and data:FindFirstChild("Points")
+			if State.Stats and points and points.Value > 0 then
+				commF("AddPoint", STAT_LIST[statIndex], points.Value)
+			end
+
+			if State.Store then
+				for _, box in ipairs({ player:FindFirstChild("Backpack"), char }) do
+					for _, tool in ipairs(box:GetChildren()) do
+						if tool:IsA("Tool") and tool.Name:find("Fruit") and (storeRetry[tool] or 0) < os.clock() then
+							storeRetry[tool] = os.clock() + 20 -- kho đầy thì chờ rồi thử lại
+							local base = tool.Name:gsub(" Fruit$", "")
+							commF("StoreFruit", tool:GetAttribute("OriginalName") or (base .. "-" .. base), tool)
+						end
+					end
+				end
+			end
+		end)
+		if not ok then warn("[KS] Nâng cấp:", err) end
+		task.wait(3)
+	end
+end)
+
+---------------------------------------------------------------- Tab Thêm
+list = pages[4]
+toggle("Farm Boss (Sea 1)", "Boss", stopFlight)
+toggle("Farm quái gần", "Near", stopFlight)
+
+local BOSSES = { "Gorilla King", "Bobby", "Yeti", "Mob Leader", "Vice Admiral", "Warden",
+	"Chief Warden", "Swan", "Saber Expert", "Magma Admiral", "Fishman Lord", "Wysper",
+	"Thunder God", "Cyborg" }
+
+local function findEnemy(match, range)
+	local folder = workspace:FindFirstChild("Enemies")
+	local _, root = getCharacter()
+	if not folder or not root then return end
+	local best, bestDist
+	for _, m in ipairs(folder:GetChildren()) do
+		local hum = m:FindFirstChildOfClass("Humanoid")
+		local hrp = m:FindFirstChild("HumanoidRootPart")
+		if hum and hrp and hum.Health > 0 and match(m.Name) and (blacklist[m] or 0) < os.clock() then
+			local d = (hrp.Position - root.Position).Magnitude
+			if d <= range and (not bestDist or d < bestDist) then best, bestDist = m, d end
+		end
+	end
+	return best
+end
+
+local function nextEnemy()
+	if State.Boss then
+		local boss = findEnemy(function(name)
+			for _, b in ipairs(BOSSES) do
+				if sameName(name, b) then return true end
+			end
+			return false
+		end, math.huge)
+		if boss then return boss, "Boss" end
+	end
+	if State.Near then
+		return findEnemy(function() return true end, 1500), "Near"
+	end
+end
+
+local function fightEnemy(mob, key)
+	status = key == "Boss" and "Farming Boss" or "Farming Mob"
+	local hrp = mob:FindFirstChild("HumanoidRootPart")
+	local mobHum = mob:FindFirstChildOfClass("Humanoid")
+	local offset = Vector3.new(0, 8, 0)
+	local function active()
+		return State[key] and not State.Level and not (State.Fruit and nearest(fruits, isFruit))
+	end
+	if not hrp or not mobHum or not flyTo(hrp.Position + offset, active) then return end
+	local id, lastHealth, hitAt = flightId, mobHum.Health, os.clock()
+	while id == flightId and active() and mob.Parent and hrp.Parent and mobHum.Health > 0 do
+		local char, root, hum = getCharacter()
+		if not char then break end
+		prepare(char, root, hum)
+		root.CFrame = CFrame.new(hrp.Position + offset) * CFrame.Angles(-math.pi / 2, 0, 0)
+		local tool = equipWeapon(char, hum)
+		if tool then tool:Activate() end
+		pcall(function()
+			VirtualUser:CaptureController()
+			VirtualUser:ClickButton1(Vector2.new())
+		end)
+		if mobHum.Health < lastHealth then lastHealth, hitAt = mobHum.Health, os.clock() end
+		if os.clock() - hitAt > 10 then
+			blacklist[mob] = os.clock() + 30
+			break
+		end
+		task.wait(0.15)
+	end
+end
+
+-- Bay tới đảo (Sea 1)
+local ISLANDS = {
+	{ "Khởi đầu", Vector3.new(1059, 16, 1550) }, { "Rừng", Vector3.new(-1598, 37, 153) },
+	{ "Buggy", Vector3.new(-1141, 5, 3828) }, { "Sa mạc", Vector3.new(894, 7, 4392) },
+	{ "Tuyết", Vector3.new(1389, 88, -1298) }, { "Hải quân", Vector3.new(-5039, 28, 4324) },
+	{ "Đảo trời", Vector3.new(-4839, 718, -2620) }, { "Nhà tù", Vector3.new(5308, 2, 475) },
+	{ "Đấu trường", Vector3.new(-1580, 7, -2986) }, { "Magma", Vector3.new(-5313, 11, 8515) },
+}
+local islandIndex, traveling = 1, nil
+local islandBtn
+islandBtn = button("Đảo: " .. ISLANDS[1][1], function()
+	islandIndex = islandIndex % #ISLANDS + 1
+	islandBtn.Text = "Đảo: " .. ISLANDS[islandIndex][1]
+end)
+button("Bay tới đảo đã chọn", function()
+	State.Level, State.Chest, State.Boss, State.Near, State.Fruit = false, false, false, false, false
+	stopFlight()
+	local id = flightId
+	traveling = id
+	spawnTask(function()
+		status = "Đang bay tới đảo"
+		pcall(flyTo, ISLANDS[islandIndex][2], function() return flightId == id end)
+		if traveling == id then
+			traveling = nil
+			if flightId == id then restore() end
+		end
+	end)
+end)
+
+button("Random Trái (tốn Beli)", function()
+	spawnTask(function()
+		local ok = pcall(function()
+			game:GetService("ReplicatedStorage").Remotes.CommF_:InvokeServer("Cousin", "Buy")
+		end)
+		showBanner(ok and "Đã gửi yêu cầu random trái" or "Random trái thất bại")
+	end)
+end)
+
+list = pages[2]
+toggle("ESP Rương", "EspChest")
+toggle("ESP Player", "EspPlayer")
+toggle("ESP Trái", "EspFruit")
+input("Bán kính ESP (studs)", tostring(State.Radius), function(box)
+	State.Radius = math.clamp(tonumber(box.Text) or 3000, 100, 20000)
+	box.Text = tostring(State.Radius)
+end)
+input("Whitelist thêm: ten1, ten2", "", function(box)
+	table.clear(ExtraWhitelist)
+	for name in box.Text:gmatch("[%w_]+") do ExtraWhitelist[name:lower()] = true end
+end)
+
+list = pages[3]
+button("Anti-AFK", function() setAFK(not State.AFK) end, function() return State.AFK end)
+button("FPS Boost", function() setFPS(not State.FPS) end, function() return State.FPS end)
+local screenBtn = button("Màn hình", function() setScreen((State.Screen + 1) % 3) end)
+table.insert(refreshers, function()
+	screenBtn.Text = "Màn hình: " .. ({ "Thường", "Đen", "Trắng" })[State.Screen + 1]
+end)
+
+local statsBox = make("TextLabel", { Size = UDim2.fromOffset(180, 76), Position = UDim2.new(1, -190, 0, 40),
+	Visible = false, BackgroundColor3 = ORANGE, TextColor3 = Color3.new(1, 1, 1),
+	Font = Enum.Font.GothamMedium, TextSize = 12, Active = true, ZIndex = 2 }, gui)
+round(statsBox)
+border(statsBox)
+button("Ẩn/Hiện thống kê", function() statsBox.Visible = not statsBox.Visible end)
+
+local function stopAll()
+	State.Fruit, State.Level, State.Chest, State.Hop = false, false, false, false
+	State.EspChest, State.EspPlayer, State.EspFruit = false, false, false
+	State.Store, State.Haki, State.Stats = false, false, false
+	State.Boss, State.Near = false, false
+	stopFlight()
+	clearESP()
+	setAFK(false)
+	setFPS(false)
+	setScreen(0)
+	status = "Idle"
+	refresh()
+end
+local stopBtn = make("TextButton", { Size = UDim2.new(1, -12, 0, 30), Position = UDim2.new(0, 6, 1, -36),
+	BackgroundColor3 = RED, Text = "⛔ STOP ALL", TextColor3 = GOLD,
+	Font = Enum.Font.GothamBlack, TextSize = 13 }, main)
+round(stopBtn)
+connect(stopBtn.Activated, function()
+	stopAll()
+	saveSettings()
+end)
+
+local banner = make("TextLabel", { Size = UDim2.new(0.7, 0, 0, 36), Position = UDim2.new(0.15, 0, 0, 4),
+	BackgroundColor3 = Color3.fromRGB(218, 37, 29), TextColor3 = Color3.fromRGB(255, 255, 0),
+	Font = Enum.Font.GothamBold, TextSize = 14, TextWrapped = true, Visible = false, ZIndex = 5 }, gui)
+round(banner)
+
+local bannerId = 0
+function showBanner(text)
+	bannerId += 1
+	local id = bannerId
+	banner.Text = text
+	banner.Visible = true
+	task.delay(5, function()
+		if alive and id == bannerId then banner.Visible = false end
+	end)
+end
+
+local bubble = make("TextButton", { Size = UDim2.fromOffset(54, 54), Position = UDim2.new(0, 10, 0.4, 0),
+	BackgroundColor3 = RED, Text = "TẾT", TextSize = 17, Visible = false,
+	TextColor3 = GOLD, Font = Enum.Font.GothamBlack, ZIndex = 4 }, gui)
+round(bubble, 27)
+border(bubble)
+
+-- Kéo thả bằng cảm ứng/chuột; chạm nhẹ = bấm
+local function draggable(handle, target, onTap)
+	local active, start, origin, moved
+	connect(handle.InputBegan, function(i)
+		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+			active, start, origin, moved = i, i.Position, target.Position, false
+		end
+	end)
+	connect(UIS.InputChanged, function(i)
+		if not active then return end
+		if i == active or (active.UserInputType == Enum.UserInputType.MouseButton1
+			and i.UserInputType == Enum.UserInputType.MouseMovement) then
+			local d = i.Position - start
+			if d.Magnitude > 8 then moved = true end
+			target.Position = UDim2.new(origin.X.Scale, origin.X.Offset + d.X,
+				origin.Y.Scale, origin.Y.Offset + d.Y)
+		end
+	end)
+	connect(UIS.InputEnded, function(i)
+		if i == active or (active and i.UserInputType == Enum.UserInputType.MouseButton1) then
+			active = nil
+			if not moved and onTap then onTap() end
+		end
+	end)
+end
+draggable(header, main)
+draggable(statsBox, statsBox)
+draggable(bubble, bubble, function() main.Visible = not main.Visible end)
+
+---------------------------------------------------------------- Dọn toàn bộ
+local function cleanup()
+	if not alive then return end
+	pcall(stopAll)
+	alive = false
+	for _, c in ipairs(conns) do c:Disconnect() end
+	for _, t in ipairs(tasks) do pcall(task.cancel, t) end
+	table.clear(conns)
+	table.clear(tasks)
+	gui:Destroy()
+	env.KS_Cleanup = nil
+end
+env.KS_Cleanup = cleanup
+connect(close.Activated, cleanup)
+connect(gui.AncestryChanged, function(_, parent)
+	if not parent then cleanup() end
+end)
+
+---------------------------------------------------------------- Sự kiện nhân vật
+local diedConn
+local function onCharacter(char)
+	stopFlight()
+	diedConn = disconnect(diedConn)
+	spawnTask(function()
+		local hum = char:WaitForChild("Humanoid", 10)
+		if hum and alive and player.Character == char then
+			diedConn = disconnect(diedConn)
+			diedConn = hum.Died:Connect(stopFlight)
+			table.insert(conns, diedConn)
+		end
+	end)
+end
+connect(player.CharacterAdded, onCharacter)
+if player.Character then onCharacter(player.Character) end
+
+-- Đếm Beli tăng thêm (từ mọi nguồn)
+spawnTask(function()
+	local data = player:WaitForChild("Data", 30)
+	local beli = data and data:WaitForChild("Beli", 30)
+	if not beli then return end
+	local last = beli.Value
+	connect(beli.Changed, function(v)
+		if v > last then Stats.Beli += v - last end
+		last = v
+	end)
+end)
+
+---------------------------------------------------------------- Vòng lặp
+-- Quét, ESP, thống kê (throttle 0.7s cho mobile)
+spawnTask(function()
+	while alive do
+		local ok, err = pcall(function()
+			scan()
+			updateESP()
+			statsBox.Text = string.format("Trạng thái: %s\nTrái: %d | Rương: %d\nBeli: +%d",
+				status, Stats.Fruit, Stats.Chest, Stats.Beli)
+		end)
+		if not ok then warn("[KS] Quét:", err) end
+		task.wait(0.7)
+	end
+end)
+
+-- Farm: trái luôn ưu tiên hơn rương
+spawnTask(function()
+	while alive do
+		local ok, err = pcall(function()
+			if not getCharacter() then status = "Idle" return end
+			if traveling == flightId then return end -- đang bay tới đảo
+			local fruit = State.Fruit and nearest(fruits, isFruit)
+			local enemy, key
+			if not fruit and not State.Level then enemy, key = nextEnemy() end
+			local chest = not fruit and not enemy and not State.Level and State.Chest and nearest(chests, chestOk)
+			if fruit then collectFruit(fruit)
+			elseif State.Level then farmLevel()
+			elseif enemy then fightEnemy(enemy, key)
+			elseif chest then farmChest(chest)
+			else
+				status = "Idle"
+				if holder then restore() end
+			end
+		end)
+		if not ok then warn("[KS] Farm:", err) restore() end
+		task.wait(0.15)
+	end
+end)
+
+-- Hop: chỉ khi hết trái và rương liên tục 8 giây, cách nhau ít nhất 25 giây
+spawnTask(function()
+	while alive do
+		if State.Hop and not State.Level and not State.Boss and not State.Near and not nearest(fruits, isFruit) and not nearest(chests, chestOk) and getCharacter() and fruitTools() == 0 then
+			emptySince = emptySince or os.clock()
+			if os.clock() - emptySince >= 8 and os.clock() - lastHop >= 25 then hop() end
+		else
+			emptySince = nil
+		end
+		task.wait(1)
+	end
+end)
+
+-- Khôi phục tính năng đã bật và tự chọn phe
+if State.AFK then setAFK(true) end
+if State.FPS then
+	State.FPS = false
+	setFPS(true)
+end
+spawnTask(function()
+	if player.Team then return end
+	pcall(function()
+		game:GetService("ReplicatedStorage"):WaitForChild("Remotes", 30)
+			:WaitForChild("CommF_", 30):InvokeServer("SetTeam", TEAM)
+	end)
+end)
+refresh()
+
+---------------------------------------------------------------- Loader 1% - 100% (hiệu ứng mở menu)
+spawnTask(function()
+	local loader = make("Frame", { Size = UDim2.fromOffset(280, 130), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = ORANGE, ZIndex = 10 }, gui)
+	round(loader, 16)
+	border(loader)
+	make("TextLabel", { Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Text = "🧧 CHÚC MỪNG NĂM MỚI 🧧",
+		TextColor3 = GOLD, Font = Enum.Font.GothamBlack, TextSize = 15 }, loader)
+	local percent = make("TextLabel", { Size = UDim2.new(1, 0, 0, 40), Position = UDim2.fromOffset(0, 40),
+		BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamBlack,
+		TextSize = 30, Text = "1%" }, loader)
+	local barBack = make("Frame", { Size = UDim2.new(1, -30, 0, 14), Position = UDim2.fromOffset(15, 96),
+		BackgroundColor3 = DARK }, loader)
+	round(barBack, 7)
+	local bar = make("Frame", { Size = UDim2.fromScale(0.01, 1), BackgroundColor3 = GOLD }, barBack)
+	round(bar, 7)
+
+	for i = 1, 100 do
+		percent.Text = i .. "%"
+		bar.Size = UDim2.fromScale(i / 100, 1)
+		task.wait(0.03)
+	end
+	task.wait(0.3)
+	loader:Destroy()
+	main.Visible, bubble.Visible, statsBox.Visible = true, true, true
+end)
