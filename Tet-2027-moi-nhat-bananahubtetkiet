@@ -36,7 +36,6 @@ end)
 local function save()
     pcall(function() writefile(SAVE, Http:JSONEncode(C)) end)
 end
--- Trạng thái bật/tắt theo số tính năng
 local function on(id) return C.on[tostring(id)] == true end
 
 -------------------- CORE --------------------
@@ -130,7 +129,7 @@ local function travel(goal, check)
             task.wait()
         end
         task.wait(0.05)
-        if (hrp.Position - nextPos).Magnitude > 80 then -- bị giật ngược
+        if (hrp.Position - nextPos).Magnitude > 80 then
             fails += 1
             if fails > 8 then return false end
             task.wait(1)
@@ -225,7 +224,6 @@ local function spawnPos(names)
             if names[clean(s.Name)] then return s:GetPivot().Position end
         end
     end
-    -- Quái/boss ở xa thường nằm tạm trong ReplicatedStorage
     for _, m in ipairs(RS:GetChildren()) do
         if m:IsA("Model") and names[clean(m.Name)] then
             return m:GetPivot().Position
@@ -599,7 +597,6 @@ local NAMES = {
 local TABS = {"🍌 Cày cấp", "🧧 Nhiệm vụ", "🌊 Biển Tết",
     "🌸 Dịch chuyển", "👁 ESP & Người", "🧨 Tiện ích"}
 
--- Bảng màu Banana Hub Tết (nền đen-chuối đậm, accent vàng chuối + cam Tết + đỏ lì xì)
 local BANANA = Color3.fromHex("#FFE135")
 local ORANGE = Color3.fromHex("#FF7A00")
 local GOLD   = Color3.fromHex("#FFD166")
@@ -618,10 +615,38 @@ end
 local function round(o, r)
     new("UICorner", {CornerRadius = UDim.new(0, r or 8)}, o)
 end
-local root = LP:WaitForChild("PlayerGui")
-pcall(function() root = gethui and gethui() or game:GetService("CoreGui") end)
-local gui = new("ScreenGui", {Name = "BananaTetHub", ResetOnSpawn = false,
-    DisplayOrder = 999}, root)
+
+-- Fix parent GUI an toàn cho cả mobile & PC executor
+local function getGuiParent()
+    local parent
+    if gethui then
+        pcall(function()
+            local h = gethui()
+            if h then parent = h end
+        end)
+    end
+    if not parent then
+        pcall(function()
+            local cg = game:GetService("CoreGui")
+            local test = Instance.new("Frame")
+            test.Parent = cg
+            test:Destroy()
+            parent = cg
+        end)
+    end
+    if not parent then
+        parent = LP:WaitForChild("PlayerGui")
+    end
+    return parent
+end
+
+local gui = new("ScreenGui", {
+    Name = "BananaTetHub",
+    ResetOnSpawn = false,
+    IgnoreGuiInset = true,
+    ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    DisplayOrder = 999999,
+}, getGuiParent())
 K7.gui = gui
 
 local function button(props, parent)
@@ -635,16 +660,27 @@ end
 
 local main = new("Frame", {Size = UDim2.fromOffset(486, 322),
     Position = UDim2.new(0.5, -243, 0.5, -161), BackgroundColor3 = DARK,
-    BackgroundTransparency = 0.04, ClipsDescendants = true, Active = true}, gui)
+    BackgroundTransparency = 0.04, ClipsDescendants = true, Active = true,
+    Visible = true}, gui)
 round(main, 12)
 local scale = new("UIScale", {}, main)
-local cam = workspace.CurrentCamera
+
 local function fit()
-    scale.Scale = math.clamp(math.min(cam.ViewportSize.Y / 380,
-        cam.ViewportSize.X / 515), 0.6, 1.15)
+    local cam = workspace.CurrentCamera
+    local vp = cam and cam.ViewportSize or Vector2.new(1280, 720)
+    if vp.X <= 1 or vp.Y <= 1 then vp = Vector2.new(1280, 720) end
+    scale.Scale = math.clamp(math.min(vp.Y / 380, vp.X / 515), 0.6, 1.15)
 end
 fit()
-bind(cam:GetPropertyChangedSignal("ViewportSize"), fit)
+if workspace.CurrentCamera then
+    bind(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), fit)
+end
+bind(workspace:GetPropertyChangedSignal("CurrentCamera"), function()
+    fit()
+    if workspace.CurrentCamera then
+        bind(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), fit)
+    end
+end)
 
 local stroke = new("UIStroke", {Thickness = 2.5, Color = WHITE}, main)
 local grad = new("UIGradient", {Color = ColorSequence.new({
@@ -652,13 +688,12 @@ local grad = new("UIGradient", {Color = ColorSequence.new({
     ColorSequenceKeypoint.new(0.5, ORANGE),
     ColorSequenceKeypoint.new(1, RED)})}, stroke)
 
--- Header kiểu Banana Hub Tết có vạch accent vàng-đỏ
 local header = new("Frame", {Size = UDim2.new(1, 0, 0, 36), Active = true,
     BackgroundColor3 = PANEL, BorderSizePixel = 0}, main)
 round(header, 12)
 new("Frame", {Size = UDim2.new(1, 0, 0, 3), Position = UDim2.new(0, 0, 1, -3),
     BackgroundColor3 = BANANA, BorderSizePixel = 0}, header)
-local titleLbl = new("TextLabel", {Size = UDim2.new(1, -46, 1, 0),
+new("TextLabel", {Size = UDim2.new(1, -46, 1, 0),
     Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1,
     TextColor3 = BANANA, Font = Enum.Font.GothamBlack, TextSize = 14,
     Text = "🍌 BANANA HUB TẾT  ·  🧧 Xuân 2027",
@@ -676,7 +711,6 @@ local search = new("TextBox", {Size = UDim2.new(1, -14, 0, 28),
 round(search)
 new("UIStroke", {Color = ORANGE, Thickness = 1, Transparency = 0.55}, search)
 
--- Sidebar kiểu Banana Hub (vạch chỉ tab bên trái)
 local side = new("Frame", {Size = UDim2.fromOffset(122, 204),
     Position = UDim2.fromOffset(7, 76), BackgroundColor3 = PANEL,
     BorderSizePixel = 0}, main)
@@ -805,7 +839,6 @@ for tab, list in ipairs(NAMES) do
     end
 end
 
--- Tuỳ chọn farm rương (nằm ngay dưới mục 14)
 for i, o in ipairs({{"ChestSilver", "↳ 🪙 Rương Bạc"},
     {"ChestGold", "↳ 🍌 Rương Vàng"}, {"ChestDiamond", "↳ 💎 Rương Kim Cương"},
     {"ChestHop", "↳ 🧧 Hết rương thì đổi server"}}) do
@@ -848,7 +881,6 @@ bind(search:GetPropertyChangedSignal("Text"), function()
     if not pending then filter() end
 end)
 
--- Nút cấu hình vũ khí
 local kinds = {"Melee", "Sword", "Blox Fruit", "Gun"}
 local function cycle(key, order, label)
     local b = button({Size = UDim2.new(1, -6, 0, 28), LayoutOrder = order,
@@ -870,10 +902,9 @@ bind(mini.Activated, function()
     mini.Text = collapsed and "+" or "-"
 end)
 
--- Nút nổi Banana Hub Tết
 local float = button({Size = UDim2.fromOffset(56, 56),
     Position = UDim2.new(0, 10, 0.25, 0), Text = "🍌\nTẾT",
-    TextColor3 = DARK, BackgroundColor3 = BANANA}, gui)
+    TextColor3 = DARK, BackgroundColor3 = BANANA, Visible = true}, gui)
 float.UICorner.CornerRadius = UDim.new(1, 0)
 new("UIStroke", {Thickness = 3, Color = RED,
     ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, float)
@@ -910,15 +941,14 @@ drag(float, float, function() main.Visible = not main.Visible end)
 -------------------- FEATURES --------------------
 function K7.Add(n, kind, fn)
     local r = rows[n]
+    if not r then return end
     r.kind, r.fn = kind, fn
     draw(n)
     if kind == "toggle" and fn and on(n) then task.spawn(pcall, fn, true) end
 end
--- Công cụ cho các Batch sau
 K7.api = {comm = comm, travel = travel, fight = fight, hunt = hunt,
     char = char, on = on, log = log, equip = equip, C = C}
 
--- Mục chỉ cần bật/tắt (vòng lặp xử lý)
 for _, n in ipairs({1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,
     50,51,53,63,64,65,66,67,80,81,82,83,84,85,89,94}) do
     K7.Add(n, "toggle")
@@ -958,11 +988,13 @@ K7.Add(72, "button", function()
     goTo(l[islandIndex]:GetPivot().Position, l[islandIndex].Name)
 end)
 K7.Add(73, "input", function(text)
-    for _, folder in pairs({workspace:FindFirstChild("NPCs"), RS:FindFirstChild("NPCs")}) do
-        for _, npc in ipairs(folder:GetChildren()) do
-            if npc.Name:lower():find(text:lower(), 1, true) then
-                goTo(npc:GetPivot().Position, npc.Name)
-                return
+    for _, folder in ipairs({workspace:FindFirstChild("NPCs"), RS:FindFirstChild("NPCs")}) do
+        if folder then
+            for _, npc in ipairs(folder:GetChildren()) do
+                if npc.Name:lower():find(text:lower(), 1, true) then
+                    goTo(npc:GetPivot().Position, npc.Name)
+                    return
+                end
             end
         end
     end
@@ -1008,7 +1040,6 @@ bind(LP.Idled, function()
 end)
 K7.Add(91, "input", function(t) C.Whitelist = t:lower() save() end)
 
--- Nước đi được
 local water
 K7.Add(61, "toggle")
 bind(RunService.Heartbeat, function()
@@ -1075,7 +1106,7 @@ function K7.Stop()
     hold(false)
     for _, c in ipairs(K7.conns) do c:Disconnect() end
     if water then water:Destroy() end
-    gui:Destroy()
+    pcall(function() gui:Destroy() end)
 end
 K7.Add(100, "button", function()
     main.Visible, float.Visible = false, false
@@ -1135,7 +1166,6 @@ local function busy()
     end
     return false
 end
--- valid: dừng ngay khi người dùng tắt toggle
 local function V(n) return function() return on(n) and not manual end end
 
 local emptySince
@@ -1144,7 +1174,7 @@ local function chestStep()
     if #list > 0 then
         emptySince = nil
         collect(list, V(14))
-        local o = list[1] -- collect đã xếp rương gần nhất lên đầu
+        local o = list[1]
         if not o.Parent or o:GetAttribute("IsDisabled") then
             C.ChestCount += 1
             save()
@@ -1169,7 +1199,6 @@ local function step()
         log("Có người lạ gần, tạm dừng")
         return
     end
-    -- Thứ tự ưu tiên: chỉ 1 việc điều khiển nhân vật tại một thời điểm
     if on(15) and collect(fruits(), V(15)) then return end
     if on(14) and chestStep() then return end
     local bosses = on(7) and bossNames()
@@ -1225,13 +1254,13 @@ task.spawn(function()
         task.wait(0.2)
     end
 end)
-task.spawn(function() -- Mob Aura
+task.spawn(function()
     while K7.alive do
         if on(3) then pcall(attack, 55) end
         task.wait(0.15)
     end
 end)
-task.spawn(function() -- việc nền chậm
+task.spawn(function()
     local t = 0
     while K7.alive do
         t += 1
@@ -1304,7 +1333,12 @@ local function intro()
         ColorSequenceKeypoint.new(1, RED)})}, fill)
     local percent = text("Đang tải Banana Hub Tết... 0%", 0.68, 16, BANANA)
 
-    -- Chuối, hoa mai, lì xì, quýt rơi
+    local skip = button({Size = UDim2.fromOffset(92, 28),
+        Position = UDim2.new(0.5, -46, 0.78, 0), Text = "Bỏ qua ⏭",
+        BackgroundColor3 = RED, TextColor3 = BANANA, ZIndex = 14}, bg)
+    local skipped = false
+    skip.Activated:Connect(function() skipped = true end)
+
     local icons = {"🍌", "🌸", "🧧", "🍊", "🪙"}
     local function drop()
         local x = math.random()
@@ -1317,15 +1351,20 @@ local function intro()
     end
 
     for i = 1, 100 do
-        if not Kiettet.alive then return end
+        if not K7.alive or skipped then break end
         percent.Text = "Đang tải Banana Hub Tết... " .. i .. "%"
         fill.Size = UDim2.fromScale(i / 100, 1)
         if i % 3 == 0 then drop() end
-        task.wait(0.04)
+        task.wait(0.03)
     end
-    task.wait(0.5)
-    bg:Destroy()
+    pcall(function() bg:Destroy() end)
     main.Visible, float.Visible = true, true
     log("Banana Hub Tết sẵn sàng 🍌🧧")
 end
-task.spawn(intro)
+task.spawn(function()
+    local ok, err = pcall(intro)
+    if not ok then
+        warn("[K7 intro]", err)
+        main.Visible, float.Visible = true, true
+    end
+end)
