@@ -1,4 +1,4 @@
---[[ Banana Hub Tết 🍌🧧 - LÕI + BATCH 101..300 (FULL FIXED FLY & FARMLEVEL)
+--[[ Banana Hub Tết 🍌🧧 - LÕI + BATCH 101..300 (FULL FIXED FLY & FARMLEVEL + FAST ATTACK V2 + SMOOTH SWIPE)
      Lưu vào thư mục workspace của executor với tên: K7TetHub.lua
      Module: CONFIG > CORE > TWEEN > DAMAGE > TARGET > QUEST > TASKS > SERVER > ESP > UI > FEATURES > LOOPS > EXT(101..300) ]]
 
@@ -26,7 +26,7 @@ local C = {on = {}, Weapon = "Melee", Mastery = "Blox Fruit", Speed = 220,
     Height = 8, BringRadius = 250, WalkSpeed = 0, JumpPower = 0,
     Whitelist = "", Pos = false, SavedPoints = {},
     ChestSilver = true, ChestGold = true, ChestDiamond = true,
-    ChestHop = false, ChestCount = 0, Lag = 0}
+    ChestHop = false, ChestCount = 0, Lag = 0, FastAttackV2 = true}
 pcall(function()
     if isfile and isfile(SAVE) then
         for k, v in pairs(Http:JSONDecode(readfile(SAVE))) do C[k] = v end
@@ -214,7 +214,7 @@ local function travel(goal, check)
     return false
 end
 
--------------------- DAMAGE REGISTER --------------------
+-------------------- DAMAGE REGISTER (FAST ATTACK V2) --------------------
 local function equip(kind)
     local c, _, hum = char()
     if not c then return end
@@ -240,38 +240,69 @@ local function mobParts(m)
     local root = m:FindFirstChild("HumanoidRootPart")
     if hum and root and hum.Health > 0 then return hum, root end
 end
+
+local netCache
+local function getNet()
+    if netCache then return netCache end
+    local mods = RS:FindFirstChild("Modules")
+    local net = mods and mods:FindFirstChild("Net")
+    if net then netCache = net end
+    return netCache
+end
+
 local lastAttack = 0
 local function attack(range)
-    local interval = (on(5) or on(112)) and 0.15 or 0.4
+    local v2 = on(112) or C.FastAttackV2
+    local v1 = on(5)
+    local interval = v2 and 0.06 or (v1 and 0.14 or 0.35)
     if os.clock() - lastAttack < interval then return end
     lastAttack = os.clock()
+
     local c, hrp = char()
+    if not hrp then return end
     local tool = c and c:FindFirstChildOfClass("Tool")
     if not tool then return end
+
     local hits, head = {}, nil
+    local maxDist = range or (v2 and 72 or 55)
     for _, m in ipairs(enemies()) do
         local hum, root = mobParts(m)
-        if hum and (root.Position - hrp.Position).Magnitude <= (range or 50) then
+        if hum and (root.Position - hrp.Position).Magnitude <= maxDist then
             local part = m:FindFirstChild("Head") or root
             head = head or part
             table.insert(hits, {m, part})
+            if v2 and #hits >= 12 then break end
         end
     end
     if not head then return end
+
     pcall(function()
-        tool:Activate()
+        if v2 then
+            for _ = 1, 2 do tool:Activate() end
+        else
+            tool:Activate()
+        end
         if tool.ToolTip == "Melee" or tool.ToolTip == "Sword" then
-            local net = RS.Modules.Net
-            net["RE/RegisterAttack"]:FireServer(interval)
-            net["RE/RegisterHit"]:FireServer(head, hits)
+            local net = getNet()
+            local regAtk = net and net:FindFirstChild("RE/RegisterAttack")
+            local regHit = net and net:FindFirstChild("RE/RegisterHit")
+            if regAtk then regAtk:FireServer(interval) end
+            if regHit then
+                if v2 then
+                    regHit:FireServer(head, hits, {})
+                else
+                    regHit:FireServer(head, hits)
+                end
+            end
         end
     end)
 end
+
 local function skill(key)
     pcall(function()
         local vim = game:GetService("VirtualInputManager")
         vim:SendKeyEvent(true, key, false, game)
-        task.wait(0.08)
+        task.wait(0.06)
         vim:SendKeyEvent(false, key, false, game)
     end)
 end
@@ -323,7 +354,7 @@ end
 
 local function bring(target, anchor)
     local count = 0
-    local cap = on(115) and 10 or 4
+    local cap = (on(115) or on(112)) and 14 or 4
     for _, m in ipairs(enemies()) do
         local hum, root = mobParts(m)
         if hum and clean(m.Name) == clean(target.Name)
@@ -361,7 +392,7 @@ local function fight(mob, valid)
         local mastery = (on(13) or on(101)) and hum.Health / hum.MaxHealth < 0.35
         if mastery then kind = C.Mastery end
         equip(kind)
-        if on(118) or not c:FindFirstChild("HasBuso") then buso() end
+        if on(118) or on(113) or not c:FindFirstChild("HasBuso") then buso() end
         if on(4) then bring(mob, anchor) end
 
         local curRoot = mob:FindFirstChild("HumanoidRootPart")
@@ -371,7 +402,7 @@ local function fight(mob, valid)
         hrp.CFrame = CFrame.new(at + Vector3.new(0, C.Height, 0))
             * CFrame.Angles(math.rad(-90), 0, 0)
 
-        attack(65)
+        attack((on(112) or C.FastAttackV2) and 78 or 65)
         if on(151) then
             for _, k in ipairs({Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C, Enum.KeyCode.V}) do
                 skill(k)
@@ -389,7 +420,7 @@ local function fight(mob, valid)
             return
         end
         log(("%s HP %d"):format(clean(mob.Name), hum.Health))
-        task.wait(0.1)
+        task.wait((on(112) or C.FastAttackV2) and 0.04 or 0.1)
     end
 end
 
@@ -815,8 +846,12 @@ local search = new("TextBox", {Size = UDim2.new(1, -14, 0, 28),
 round(search)
 new("UIStroke", {Color = ORANGE, Thickness = 1, Transparency = 0.55}, search)
 
-local side = new("Frame", {Size = UDim2.fromOffset(122, 204),
-    Position = UDim2.fromOffset(7, 76), BackgroundColor3 = PANEL, BorderSizePixel = 0}, main)
+local side = new("ScrollingFrame", {Size = UDim2.fromOffset(122, 204),
+    Position = UDim2.fromOffset(7, 76), BackgroundColor3 = PANEL, BorderSizePixel = 0,
+    Active = true, ScrollingDirection = Enum.ScrollingDirection.Y,
+    ScrollBarThickness = 3, ScrollBarImageColor3 = BANANA,
+    ElasticBehavior = Enum.ElasticBehavior.WhenScrolled,
+    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y}, main)
 round(side, 10)
 new("UIPadding", {PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5),
     PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5)}, side)
@@ -824,9 +859,10 @@ new("UIListLayout", {Padding = UDim.new(0, 4)}, side)
 
 local page = new("ScrollingFrame", {Size = UDim2.new(1, -142, 0, 204),
     Position = UDim2.fromOffset(135, 76), BackgroundColor3 = PANEL,
-    BackgroundTransparency = 0.35, BorderSizePixel = 0, ScrollBarThickness = 4,
-    ScrollBarImageColor3 = BANANA, CanvasSize = UDim2.new(),
-    AutomaticCanvasSize = Enum.AutomaticSize.Y}, main)
+    BackgroundTransparency = 0.35, BorderSizePixel = 0, Active = true,
+    ScrollingDirection = Enum.ScrollingDirection.Y, ScrollBarThickness = 6,
+    ScrollBarImageColor3 = BANANA, ElasticBehavior = Enum.ElasticBehavior.WhenScrolled,
+    CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y}, main)
 round(page, 10)
 new("UIPadding", {PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6),
     PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6)}, page)
@@ -895,8 +931,34 @@ local function decorate(b, r)
 end
 
 local pending
+local function bindSwipeTap(btn, action)
+    local downPos, dragged = nil, false
+    bind(btn.InputBegan, function(i)
+        if i.UserInputType == Enum.UserInputType.Touch
+            or i.UserInputType == Enum.UserInputType.MouseButton1 then
+            downPos, dragged = i.Position, false
+        end
+    end)
+    bind(UIS.InputChanged, function(i)
+        if downPos and (i.UserInputType == Enum.UserInputType.Touch
+            or i.UserInputType == Enum.UserInputType.MouseMovement) then
+            if (i.Position - downPos).Magnitude > 10 then
+                dragged = true
+            end
+        end
+    end)
+    bind(btn.Activated, function()
+        if dragged then
+            dragged, downPos = false, nil
+            return
+        end
+        downPos = nil
+        action()
+    end)
+end
+
 local function bindRowClick(n, r)
-    bind(r.btn.Activated, function()
+    bindSwipeTap(r.btn, function()
         if r.kind == "toggle" then
             C.on[tostring(n)] = not on(n)
             save()
@@ -925,7 +987,7 @@ for tab, list in ipairs(NAMES) do
         BorderSizePixel = 0, Visible = false}, tb)
     round(bar, 2)
     tabButtons[tab], tabBars[tab] = tb, bar
-    bind(tb.Activated, function() current, search.Text = tab, "" filter() end)
+    bindSwipeTap(tb, function() current, search.Text = tab, "" filter() end)
     for _, name in ipairs(list) do
         id += 1
         local n = id
@@ -955,7 +1017,7 @@ for i, o in ipairs({{"ChestSilver", "↳ 🪙 Rương Bạc"},
         r.knob.BackgroundColor3 = C[key] and BANANA or WHITE
     end
     show()
-    bind(b.Activated, function() C[key] = not C[key] save() show() end)
+    bindSwipeTap(b, function() C[key] = not C[key] save() show() end)
 end
 
 bind(search.FocusLost, function()
@@ -976,7 +1038,7 @@ local function cycle(key, order, label)
     local b = button({Size = UDim2.new(1, -6, 0, 28), LayoutOrder = order,
         BackgroundColor3 = RED, TextColor3 = BANANA, Text = label .. C[key]}, page)
     rows["cfg" .. key] = {btn = b, name = label, tab = 1}
-    bind(b.Activated, function()
+    bindSwipeTap(b, function()
         C[key] = kinds[(table.find(kinds, C[key]) or 0) % #kinds + 1]
         b.Text = label .. C[key]
         save()
@@ -1266,8 +1328,8 @@ task.spawn(function()
 end)
 task.spawn(function()
     while K7.alive do
-        if on(3) or on(113) then pcall(attack, on(113) and 85 or 55) end
-        task.wait(0.15)
+        if on(3) or on(113) then pcall(attack, on(113) and 95 or 65) end
+        task.wait((on(112) or C.FastAttackV2) and 0.06 or 0.15)
     end
 end)
 task.spawn(function()
@@ -1361,7 +1423,7 @@ local function addExtTab(tabIdx, title)
     round(bar, 2)
     tabButtons[tabIdx], tabBars[tabIdx] = tb, bar
     TABS[tabIdx] = title
-    bind(tb.Activated, function() current, search.Text = tabIdx, "" filter() end)
+    bindSwipeTap(tb, function() current, search.Text = tabIdx, "" filter() end)
 end
 
 for tIdx = 7, 12 do addExtTab(tIdx, EXT_TABS[tIdx]) end
@@ -1459,13 +1521,14 @@ for i, label in ipairs(EXT_ITEMS) do
         end)
     else
         K7.Add(n, "toggle", function(state)
+            if n == 112 then C.FastAttackV2 = state save() end
             log((state and "Bật: " or "Tắt: ") .. label)
         end)
     end
 end
 
 filter()
-log("Banana Hub Tết sẵn sàng (300 tính năng) 🍌🧧")
+log("Banana Hub Tết sẵn sàng (Smooth Swipe) 🍌🧧")
 
 -------------------- TỰ CHẠY LẠI KHI ĐỔI SERVER --------------------
 bind(LP.OnTeleport, function()
