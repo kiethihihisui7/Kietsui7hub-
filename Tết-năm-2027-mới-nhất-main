@@ -29,6 +29,8 @@ local State = {
 	Speed = 200, Radius = 3000,
 	Store = false, Haki = false, Stats = false,
 	Boss = false, Near = false,
+	Skill = false, RareOnly = false, Run = false, Flowers = true,
+	TargetLevel = 9999, SeaMode = 0, -- SeaMode 0 = tự nhận diện
 }
 local Stats = { Fruit = 0, Chest = 0, Beli = 0 }
 local Whitelist = { khoibicuc91817161618 = true }
@@ -39,7 +41,7 @@ local alive = true
 -- Lưu nút đã bật để giữ lại sau khi đổi server
 local SETTINGS = "KS_settings.json"
 local SAVE_KEYS = { "Fruit", "Level", "Chest", "Hop", "AFK", "FPS", "EspChest", "EspPlayer",
-	"EspFruit", "Store", "Haki", "Boss", "Near", "Speed", "Radius" }
+	"EspFruit", "Store", "Haki", "Boss", "Near", "Skill", "RareOnly", "Run", "Flowers", "TargetLevel", "SeaMode", "Speed", "Radius" }
 local function saveSettings()
 	pcall(function()
 		local data = {}
@@ -105,6 +107,19 @@ local function isFruit(obj)
 		and not obj:FindFirstChildOfClass("Humanoid")
 end
 
+-- Trái hiếm (trái tự sinh thường chỉ tên "Fruit " nên không nhận ra được loại)
+local RARE = { "Dragon", "Kitsune", "Leopard", "Tiger", "Dough", "T-Rex", "Mammoth", "Spirit",
+	"Venom", "Control", "Gravity", "Yeti", "Gas" }
+local function isRare(obj)
+	for _, name in ipairs(RARE) do
+		if obj.Name:find(name, 1, true) then return true end
+	end
+	return false
+end
+local function wantFruit(obj)
+	return isFruit(obj) and (not State.RareOnly or isRare(obj))
+end
+
 local function chestOk(obj)
 	local p = obj.Parent and partOf(obj)
 	return p and p.CanTouch and obj:GetAttribute("IsDisabled") ~= true
@@ -131,7 +146,7 @@ local function scan()
 			table.insert(newFruits, obj)
 			if not alerted[obj] then
 				alerted[obj] = true
-				showBanner("🍎 Trái mới xuất hiện: " .. obj.Name)
+				showBanner((isRare(obj) and "🌟 TRÁI HIẾM: " or "🍎 Trái mới xuất hiện: ") .. obj.Name)
 			end
 		end
 	end
@@ -322,7 +337,7 @@ local function farmChest(chest)
 	status = "Farming Chest"
 	local function valid(o)
 		-- Có trái thì bỏ rương để nhặt trái trước
-		return State.Chest and chestOk(o) and not (State.Fruit and nearest(fruits, isFruit))
+		return State.Chest and chestOk(o) and not (State.Fruit and nearest(fruits, wantFruit))
 	end
 	if not flyTo(chest, valid) then return end
 	local id, limit = flightId, os.clock() + 2
@@ -337,29 +352,84 @@ local function farmChest(chest)
 	end
 end
 
----------------------------------------------------------------- Farm Level (Sea 1, cấp 1-374)
--- { cấp tối thiểu, tên quái, tên nhiệm vụ, số nhiệm vụ, vị trí NPC }
--- Game cập nhật thì sửa bảng này
+---------------------------------------------------------------- Farm Level (Sea 1, 2, 3)
+-- { cấp tối thiểu, tên quái, tên nhiệm vụ, số nhiệm vụ, x, y, z của NPC }
+-- Game cập nhật thì sửa các bảng này
 local QUESTS = {
-	{ 1, "Bandit", "BanditQuest1", 1, Vector3.new(1059, 16, 1550) },
-	{ 10, "Monkey", "JungleQuest", 1, Vector3.new(-1598, 37, 153) },
-	{ 15, "Gorilla", "JungleQuest", 2, Vector3.new(-1598, 37, 153) },
-	{ 30, "Pirate", "BuggyQuest1", 1, Vector3.new(-1141, 5, 3828) },
-	{ 40, "Brute", "BuggyQuest1", 2, Vector3.new(-1141, 5, 3828) },
-	{ 60, "Desert Bandit", "DesertQuest", 1, Vector3.new(894, 7, 4392) },
-	{ 75, "Desert Officer", "DesertQuest", 2, Vector3.new(894, 7, 4392) },
-	{ 90, "Snow Bandit", "SnowQuest", 1, Vector3.new(1389, 88, -1298) },
-	{ 100, "Snowman", "SnowQuest", 2, Vector3.new(1389, 88, -1298) },
-	{ 120, "Chief Petty Officer", "MarineQuest2", 1, Vector3.new(-5039, 28, 4324) },
-	{ 150, "Sky Bandit", "SkyQuest", 1, Vector3.new(-4839, 718, -2620) },
-	{ 175, "Dark Master", "SkyQuest", 2, Vector3.new(-4839, 718, -2620) },
-	{ 190, "Prisoner", "PrisonerQuest", 1, Vector3.new(5308, 2, 475) },
-	{ 210, "Dangerous Prisoner", "PrisonerQuest", 2, Vector3.new(5308, 2, 475) },
-	{ 250, "Toga Warrior", "ColosseumQuest", 1, Vector3.new(-1580, 7, -2986) },
-	{ 275, "Gladiator", "ColosseumQuest", 2, Vector3.new(-1580, 7, -2986) },
-	{ 300, "Military Soldier", "MagmaQuest", 1, Vector3.new(-5313, 11, 8515) },
-	{ 325, "Military Spy", "MagmaQuest", 2, Vector3.new(-5313, 11, 8515) },
+	{ -- Sea 1
+		{1,"Bandit","BanditQuest1",1,1059,16,1550}, {10,"Monkey","JungleQuest",1,-1598,37,153},
+		{15,"Gorilla","JungleQuest",2,-1598,37,153}, {30,"Pirate","BuggyQuest1",1,-1141,5,3828},
+		{40,"Brute","BuggyQuest1",2,-1141,5,3828}, {60,"Desert Bandit","DesertQuest",1,894,7,4392},
+		{75,"Desert Officer","DesertQuest",2,894,7,4392}, {90,"Snow Bandit","SnowQuest",1,1389,88,-1298},
+		{100,"Snowman","SnowQuest",2,1389,88,-1298}, {120,"Chief Petty Officer","MarineQuest2",1,-5039,28,4324},
+		{150,"Sky Bandit","SkyQuest",1,-4839,718,-2620}, {175,"Dark Master","SkyQuest",2,-4839,718,-2620},
+		{190,"Prisoner","PrisonerQuest",1,5308,2,475}, {210,"Dangerous Prisoner","PrisonerQuest",2,5308,2,475},
+		{250,"Toga Warrior","ColosseumQuest",1,-1580,7,-2986}, {275,"Gladiator","ColosseumQuest",2,-1580,7,-2986},
+		{300,"Military Soldier","MagmaQuest",1,-5313,11,8515}, {325,"Military Spy","MagmaQuest",2,-5313,11,8515},
+		{450,"God's Guard","SkyExp1Quest",1,-4722,845,-1954}, {475,"Shanda","SkyExp1Quest",2,-7860,5545,-380},
+		{525,"Royal Squad","SkyExp2Quest",1,-7906,5634,-1412}, {550,"Royal Soldier","SkyExp2Quest",2,-7906,5634,-1412},
+		{625,"Galley Pirate","FountainQuest",1,5258,39,4050}, {650,"Galley Captain","FountainQuest",2,5258,39,4050},
+	},
+	{ -- Sea 2
+		{700,"Raider","Area1Quest",1,-429,72,1836}, {725,"Mercenary","Area1Quest",2,-429,72,1836},
+		{775,"Swan Pirate","Area2Quest",1,638,72,918}, {800,"Factory Staff","Area2Quest",2,638,72,918},
+		{875,"Marine Lieutenant","MarineQuest3",1,-2441,72,-3218}, {900,"Marine Captain","MarineQuest3",2,-2441,72,-3218},
+		{950,"Zombie","ZombieQuest",1,-5495,48,-795}, {975,"Vampire","ZombieQuest",2,-5495,48,-795},
+		{1000,"Snow Trooper","SnowMountainQuest",1,607,401,-5371}, {1050,"Winter Warrior","SnowMountainQuest",2,607,401,-5371},
+		{1100,"Lab Subordinate","IceSideQuest",1,-6061,16,-4904}, {1125,"Horned Warrior","IceSideQuest",2,-6061,16,-4904},
+		{1175,"Magma Ninja","FireSideQuest",1,-5429,16,-5298}, {1200,"Lava Pirate","FireSideQuest",2,-5429,16,-5298},
+		{1350,"Arctic Warrior","FrostQuest",1,5668,28,-6484}, {1375,"Snow Lurker","FrostQuest",2,5668,28,-6484},
+		{1425,"Sea Soldier","ForgottenQuest",1,-3054,236,-10142}, {1450,"Water Fighter","ForgottenQuest",2,-3054,236,-10142},
+	},
+	{ -- Sea 3
+		{1500,"Pirate Millionaire","PiratePortQuest",1,-290,44,5582}, {1525,"Pistol Billionaire","PiratePortQuest",2,-290,44,5582},
+		{1575,"Dragon Crew Warrior","AmazonQuest",1,5833,52,-1101}, {1600,"Dragon Crew Archer","AmazonQuest",2,5833,52,-1101},
+		{1625,"Female Islander","AmazonQuest2",1,5447,602,749}, {1650,"Giant Islander","AmazonQuest2",2,5447,602,749},
+		{1700,"Marine Commodore","MarineTreeIsland",1,2180,29,-6741}, {1725,"Marine Rear Admiral","MarineTreeIsland",2,2180,29,-6741},
+		{1775,"Fishman Raider","DeepForestIsland3",1,-10582,332,-8757}, {1800,"Fishman Captain","DeepForestIsland3",2,-10582,332,-8757},
+		{1825,"Forest Pirate","DeepForestIsland",1,-13232,333,-7626}, {1850,"Mythological Pirate","DeepForestIsland",2,-13232,333,-7626},
+		{1900,"Jungle Pirate","DeepForestIsland2",1,-12680,390,-9902}, {1925,"Musketeer Pirate","DeepForestIsland2",2,-12680,390,-9902},
+		{1975,"Reborn Skeleton","HauntedQuest1",1,-9479,142,5566}, {2000,"Living Zombie","HauntedQuest1",2,-9479,142,5566},
+		{2025,"Demonic Soul","HauntedQuest2",1,-9516,172,6078}, {2050,"Posessed Mummy","HauntedQuest2",2,-9516,172,6078},
+		{2075,"Peanut Scout","NutsIslandQuest",1,-2104,38,-10194}, {2100,"Peanut President","NutsIslandQuest",2,-2104,38,-10194},
+		{2125,"Ice Cream Chef","IceCreamIslandQuest",1,-820,66,-10965}, {2150,"Ice Cream Commander","IceCreamIslandQuest",2,-820,66,-10965},
+		{2200,"Cookie Crafter","CakeQuest1",1,-2021,38,-12028}, {2225,"Cake Guard","CakeQuest1",2,-2021,38,-12028},
+		{2250,"Baking Staff","CakeQuest2",1,-1927,38,-12842}, {2275,"Head Baker","CakeQuest2",2,-1927,38,-12842},
+		{2300,"Cocoa Warrior","ChocQuest1",1,233,25,-12199}, {2325,"Chocolate Bar Battler","ChocQuest1",2,233,25,-12199},
+		{2350,"Sweet Thief","ChocQuest2",1,150,25,-12774}, {2375,"Candy Rebel","ChocQuest2",2,150,25,-12774},
+		{2400,"Candy Pirate","CandyQuest1",1,-1149,14,-14445}, {2425,"Snow Demon","CandyQuest1",2,-1149,14,-14445},
+		{2450,"Isle Outlaw","TikiQuest1",1,-16546,56,-172},
+	},
 }
+local PLACES = { [2753915549] = 1, [4442272183] = 2, [7449423635] = 3 }
+
+local function getLevel()
+	local data = player:FindFirstChild("Data")
+	local level = data and data:FindFirstChild("Level")
+	return level and level.Value
+end
+
+local function getSea()
+	if State.SeaMode > 0 then return State.SeaMode end
+	local lv = getLevel() or 1
+	return PLACES[game.PlaceId] or (lv >= 1500 and 3) or (lv >= 700 and 2) or 1
+end
+
+-- Tự dùng skill Z X C V (cần executor hỗ trợ VirtualInputManager)
+local skillIndex, lastSkill = 0, 0
+local function useSkill()
+	if not State.Skill or os.clock() - lastSkill < 1 then return end
+	lastSkill = os.clock()
+	skillIndex = skillIndex % 4 + 1
+	local key = ({ Enum.KeyCode.Z, Enum.KeyCode.X, Enum.KeyCode.C, Enum.KeyCode.V })[skillIndex]
+	pcall(function()
+		local vim = game:GetService("VirtualInputManager")
+		vim:SendKeyEvent(true, key, false, game)
+		task.wait(0.1)
+		vim:SendKeyEvent(false, key, false, game)
+	end)
+end
+
 local acceptedQuest
 
 local function sameName(name, mob)
@@ -398,22 +468,24 @@ end
 
 local function farmLevel()
 	status = "Farming Level"
-	local data = player:FindFirstChild("Data")
-	local level = data and data:FindFirstChild("Level")
+	local level = getLevel()
 	if not level then return end
-	if level.Value >= 375 then
+	if level >= State.TargetLevel then
 		State.Level = false
 		refresh()
-		showBanner("Farm level mới hỗ trợ Sea 1 tới cấp 374")
+		saveSettings()
+		showBanner("🌸 Đã đạt cấp " .. level .. ", dừng farm")
 		return
 	end
-	local q
-	for _, row in ipairs(QUESTS) do
-		if level.Value >= row[1] then q = row end
+	local rows = QUESTS[getSea()]
+	local q = rows[1]
+	for _, row in ipairs(rows) do
+		if level >= row[1] then q = row end
 	end
-	local mobName, questName, questId, npcPos = q[2], q[3], q[4], q[5]
+	local mobName, questName, questId = q[2], q[3], q[4]
+	local npcPos = Vector3.new(q[5], q[6], q[7])
 	local function active()
-		return State.Level and not (State.Fruit and nearest(fruits, isFruit))
+		return State.Level and not (State.Fruit and nearest(fruits, wantFruit))
 	end
 
 	local remotes = game:GetService("ReplicatedStorage"):FindFirstChild("Remotes")
@@ -466,6 +538,7 @@ local function farmLevel()
 		root.CFrame = CFrame.new(mobRoot.Position + offset) * CFrame.Angles(-math.pi / 2, 0, 0)
 		local tool = equipWeapon(char, hum)
 		if tool then tool:Activate() end
+		useSkill()
 		pcall(function()
 			VirtualUser:CaptureController()
 			VirtualUser:ClickButton1(Vector2.new(0, 0))
@@ -492,7 +565,7 @@ local function saveVisited()
 	pcall(function() writefile(FILE, HttpService:JSONEncode({ time = os.time(), ids = visited })) end)
 end
 
-local function hop()
+local function hop(force)
 	lastHop = os.clock()
 	visited[game.JobId] = true
 	saveVisited()
@@ -509,7 +582,8 @@ local function hop()
 			end
 			-- Kiểm tra lại sau khi chờ mạng
 			scan()
-			if not State.Hop or State.Level or State.Boss or State.Near or nearest(fruits, isFruit) or nearest(chests, chestOk) then return end
+			if not force and (not State.Hop or State.Level or State.Boss or State.Near
+				or nearest(fruits, wantFruit) or nearest(chests, chestOk)) then return end
 			if #list > 0 then
 				local id = list[math.random(#list)]
 				visited[id] = true
@@ -717,11 +791,31 @@ end
 local function round(o, r) make("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o) end
 
 local GOLD = Color3.fromRGB(255, 215, 60)
-local ORANGE = Color3.fromRGB(245, 120, 15)
-local DARK = Color3.fromRGB(170, 70, 5)
-local RED = Color3.fromRGB(205, 30, 30)
+local ORANGE = Color3.fromRGB(255, 190, 210) -- nền hồng anh đào
+local DARK = Color3.fromRGB(145, 45, 85)
+local RED = Color3.fromRGB(215, 35, 75)
 local function border(o)
 	make("UIStroke", { Thickness = 3, Color = GOLD, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, o)
+end
+
+-- Hoa mai vàng 5 cánh (vẽ bằng Frame) và hoa anh đào
+local function mai(parent, pos, size, z)
+	local f = make("Frame", { Size = UDim2.fromOffset(size, size), Position = pos, BackgroundTransparency = 1,
+		AnchorPoint = Vector2.new(0.5, 0.5), ZIndex = z }, parent)
+	for i = 0, 4 do
+		local a = math.rad(i * 72 - 90)
+		round(make("Frame", { Size = UDim2.fromScale(0.44, 0.44), AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5 + 0.28 * math.cos(a), 0.5 + 0.28 * math.sin(a)),
+			BackgroundColor3 = Color3.fromRGB(255, 225, 30), BorderSizePixel = 0, ZIndex = z }, f), size)
+	end
+	round(make("Frame", { Size = UDim2.fromScale(0.26, 0.26), AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = Color3.fromRGB(235, 110, 0),
+		BorderSizePixel = 0, ZIndex = z }, f), size)
+	return f
+end
+local function sakura(parent, pos, size, z)
+	return make("TextLabel", { Size = UDim2.fromOffset(size, size), Position = pos, AnchorPoint = Vector2.new(0.5, 0.5),
+		BackgroundTransparency = 1, Text = "🌸", TextScaled = true, ZIndex = z }, parent)
 end
 
 local cover = make("Frame", { Size = UDim2.new(1, 0, 1, 100), Position = UDim2.fromOffset(0, -100),
@@ -735,20 +829,27 @@ local function setScreen(mode)
 end
 
 local vp = workspace.CurrentCamera.ViewportSize
-local main = make("Frame", { Size = UDim2.fromOffset(310, math.min(300, vp.Y - 70)), Visible = false,
-	Position = UDim2.fromOffset(75, 40), BackgroundColor3 = ORANGE, ZIndex = 2 }, gui)
-round(main, 14)
+local main = make("Frame", { Size = UDim2.fromOffset(360, math.min(310, vp.Y - 60)), Visible = false,
+	Position = UDim2.fromOffset(75, 30), BackgroundColor3 = ORANGE, ZIndex = 2 }, gui)
+round(main, 18)
 border(main)
 
-local header = make("TextLabel", { Size = UDim2.new(1, 0, 0, 34), BackgroundColor3 = RED,
-	Text = "🧧 KIETSUI8 - TẾT 🧧", TextColor3 = GOLD, Font = Enum.Font.GothamBlack,
-	TextSize = 15, Active = true }, main)
-round(header, 14)
-local close = make("TextButton", { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -33, 0, 2),
-	Text = "X", BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1),
+-- Lớp hoa rơi nằm dưới các nút
+local petals = make("Frame", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+	ClipsDescendants = true, ZIndex = 1 }, main)
+
+local header = make("TextLabel", { Size = UDim2.new(1, 0, 0, 38), BackgroundColor3 = RED, ZIndex = 3,
+	Text = "KIETSUI8 · XUÂN", TextColor3 = GOLD, Font = Enum.Font.GothamBlack,
+	TextSize = 16, Active = true }, main)
+round(header, 18)
+sakura(header, UDim2.new(0, 22, 0.5, 0), 26, 4)
+mai(header, UDim2.new(0, 52, 0.5, 0), 24, 4)
+mai(header, UDim2.new(1, -52, 0.5, 0), 24, 4)
+local close = make("TextButton", { Size = UDim2.fromOffset(30, 30), Position = UDim2.new(1, -34, 0, 4),
+	Text = "X", BackgroundTransparency = 1, TextColor3 = Color3.new(1, 1, 1), ZIndex = 5,
 	Font = Enum.Font.GothamBold, TextSize = 15 }, header)
 
--- 3 tab: mỗi tab một trang cuộn
+-- Tab dọc bên trái, mỗi tab một trang cuộn
 local pages, tabs, list = {}, {}, nil
 local function selectTab(index)
 	for i, page in ipairs(pages) do
@@ -757,17 +858,40 @@ local function selectTab(index)
 	end
 end
 for i, name in ipairs({ "Farm", "ESP", "Tiện ích", "Thêm" }) do
-	tabs[i] = make("TextButton", { Size = UDim2.new(1 / 4, -6, 0, 28), Position = UDim2.new((i - 1) / 4, 3, 0, 38),
-		Text = name, TextColor3 = GOLD, Font = Enum.Font.GothamBold, TextSize = 13 }, main)
-	round(tabs[i])
-	pages[i] = make("ScrollingFrame", { Size = UDim2.new(1, -12, 1, -110), Position = UDim2.fromOffset(6, 70),
-		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4,
+	tabs[i] = make("TextButton", { Size = UDim2.fromOffset(78, 34), Position = UDim2.fromOffset(6, 6 + i * 40),
+		Text = name, TextColor3 = GOLD, Font = Enum.Font.GothamBold, TextSize = 13, ZIndex = 3 }, main)
+	round(tabs[i], 12)
+	pages[i] = make("ScrollingFrame", { Size = UDim2.new(1, -96, 1, -48), Position = UDim2.fromOffset(90, 44),
+		BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 4, ZIndex = 3,
 		CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y }, main)
-	make("UIListLayout", { Padding = UDim.new(0, 4), SortOrder = Enum.SortOrder.LayoutOrder }, pages[i])
+	make("UIListLayout", { Padding = UDim.new(0, 5), SortOrder = Enum.SortOrder.LayoutOrder }, pages[i])
 	connect(tabs[i].Activated, function() selectTab(i) end)
 end
 selectTab(1)
 list = pages[1]
+mai(main, UDim2.new(0, 22, 1, -58), 28, 2)
+sakura(main, UDim2.new(0, 66, 1, -58), 24, 2)
+
+-- Hoa rơi: tối đa 10 bông cho máy yếu
+spawnTask(function()
+	local count = 0
+	while alive do
+		if State.Flowers and main.Visible and count < 10 then
+			local x, size = math.random(), math.random(12, 20)
+			local start = UDim2.new(x, 0, 0, -20)
+			local f = math.random() < 0.5 and mai(petals, start, size, 1) or sakura(petals, start, size, 1)
+			count += 1
+			local fall = TweenService:Create(f, TweenInfo.new(math.random(5, 8), Enum.EasingStyle.Linear),
+				{ Position = UDim2.new(x + math.random(-15, 15) / 100, 0, 1, 20), Rotation = math.random(-180, 180) })
+			fall.Completed:Once(function()
+				count -= 1
+				f:Destroy()
+			end)
+			fall:Play()
+		end
+		task.wait(0.6)
+	end
+end)
 
 local order = 0
 local function row(class, props)
@@ -884,12 +1008,14 @@ end)
 
 ---------------------------------------------------------------- Tab Thêm
 list = pages[4]
-toggle("Farm Boss (Sea 1)", "Boss", stopFlight)
+toggle("Farm Boss", "Boss", stopFlight)
 toggle("Farm quái gần", "Near", stopFlight)
 
 local BOSSES = { "Gorilla King", "Bobby", "Yeti", "Mob Leader", "Vice Admiral", "Warden",
 	"Chief Warden", "Swan", "Saber Expert", "Magma Admiral", "Fishman Lord", "Wysper",
-	"Thunder God", "Cyborg" }
+	"Thunder God", "Cyborg", "Diamond", "Jeremy", "Fajita", "Don Swan", "Smoke Admiral",
+	"Awakened Ice Admiral", "Tide Keeper", "Stone", "Island Empress", "Kilo Admiral",
+	"Captain Elephant", "Beautiful Pirate", "Cake Queen" }
 
 local function findEnemy(match, range)
 	local folder = workspace:FindFirstChild("Enemies")
@@ -928,7 +1054,7 @@ local function fightEnemy(mob, key)
 	local mobHum = mob:FindFirstChildOfClass("Humanoid")
 	local offset = Vector3.new(0, 8, 0)
 	local function active()
-		return State[key] and not State.Level and not (State.Fruit and nearest(fruits, isFruit))
+		return State[key] and not State.Level and not (State.Fruit and nearest(fruits, wantFruit))
 	end
 	if not hrp or not mobHum or not flyTo(hrp.Position + offset, active) then return end
 	local id, lastHealth, hitAt = flightId, mobHum.Health, os.clock()
@@ -939,6 +1065,7 @@ local function fightEnemy(mob, key)
 		root.CFrame = CFrame.new(hrp.Position + offset) * CFrame.Angles(-math.pi / 2, 0, 0)
 		local tool = equipWeapon(char, hum)
 		if tool then tool:Activate() end
+		useSkill()
 		pcall(function()
 			VirtualUser:CaptureController()
 			VirtualUser:ClickButton1(Vector2.new())
@@ -952,28 +1079,25 @@ local function fightEnemy(mob, key)
 	end
 end
 
--- Bay tới đảo (Sea 1)
-local ISLANDS = {
-	{ "Khởi đầu", Vector3.new(1059, 16, 1550) }, { "Rừng", Vector3.new(-1598, 37, 153) },
-	{ "Buggy", Vector3.new(-1141, 5, 3828) }, { "Sa mạc", Vector3.new(894, 7, 4392) },
-	{ "Tuyết", Vector3.new(1389, 88, -1298) }, { "Hải quân", Vector3.new(-5039, 28, 4324) },
-	{ "Đảo trời", Vector3.new(-4839, 718, -2620) }, { "Nhà tù", Vector3.new(5308, 2, 475) },
-	{ "Đấu trường", Vector3.new(-1580, 7, -2986) }, { "Magma", Vector3.new(-5313, 11, 8515) },
-}
-local islandIndex, traveling = 1, nil
+-- Bay tới khu quái của sea hiện tại
+local islandIndex, traveling, islandPos = 0, nil, nil
 local islandBtn
-islandBtn = button("Đảo: " .. ISLANDS[1][1], function()
-	islandIndex = islandIndex % #ISLANDS + 1
-	islandBtn.Text = "Đảo: " .. ISLANDS[islandIndex][1]
+islandBtn = button("Chọn khu quái (chạm để đổi)", function()
+	local rows = QUESTS[getSea()]
+	islandIndex = islandIndex % #rows + 1
+	local r = rows[islandIndex]
+	islandPos = Vector3.new(r[5], r[6], r[7])
+	islandBtn.Text = "Khu: " .. r[2] .. " (cấp " .. r[1] .. ")"
 end)
-button("Bay tới đảo đã chọn", function()
+button("Bay tới khu đã chọn", function()
+	if not islandPos then showBanner("Hãy chọn khu trước") return end
 	State.Level, State.Chest, State.Boss, State.Near, State.Fruit = false, false, false, false, false
 	stopFlight()
 	local id = flightId
 	traveling = id
 	spawnTask(function()
 		status = "Đang bay tới đảo"
-		pcall(flyTo, ISLANDS[islandIndex][2], function() return flightId == id end)
+		pcall(flyTo, islandPos, function() return flightId == id end)
 		if traveling == id then
 			traveling = nil
 			if flightId == id then restore() end
@@ -988,6 +1112,52 @@ button("Random Trái (tốn Beli)", function()
 		end)
 		showBanner(ok and "Đã gửi yêu cầu random trái" or "Random trái thất bại")
 	end)
+end)
+
+-- Tính năng mới thêm
+input("Farm tới cấp (ví dụ 700)", tostring(State.TargetLevel), function(box)
+	State.TargetLevel = math.floor(tonumber(box.Text) or 9999)
+	box.Text = tostring(State.TargetLevel)
+end)
+local seaBtn
+local function seaText() return "Sea: " .. (State.SeaMode == 0 and "Tự động" or State.SeaMode) end
+seaBtn = button(seaText(), function()
+	State.SeaMode = (State.SeaMode + 1) % 4
+	seaBtn.Text = seaText()
+	islandIndex, islandPos = 0, nil
+	stopFlight()
+end)
+toggle("Auto Skill Z X C V", "Skill")
+toggle("Chỉ nhặt trái hiếm", "RareOnly", stopFlight)
+toggle("Chạy nhanh, nhảy cao", "Run")
+button("Đổi server ngay", function()
+	if fruitTools() > 0 then showBanner("Hãy cất trái trước khi đổi server") return end
+	spawnTask(function() hop(true) end)
+end)
+button("Vào lại server", function()
+	if fruitTools() > 0 then showBanner("Hãy cất trái trước khi vào lại") return end
+	TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player)
+end)
+
+-- Giữ tốc độ chạy, khôi phục khi tắt
+spawnTask(function()
+	local saved
+	while alive do
+		pcall(function()
+			local _, _, hum = getCharacter()
+			if not hum then return end
+			if State.Run then
+				if not saved or saved.hum ~= hum then
+					saved = { hum = hum, walk = hum.WalkSpeed, jump = hum.JumpPower }
+				end
+				hum.WalkSpeed, hum.JumpPower = 45, 90
+			elseif saved then
+				saved.hum.WalkSpeed, saved.hum.JumpPower = saved.walk, saved.jump
+				saved = nil
+			end
+		end)
+		task.wait(0.5)
+	end
 end)
 
 list = pages[2]
@@ -1011,11 +1181,12 @@ table.insert(refreshers, function()
 	screenBtn.Text = "Màn hình: " .. ({ "Thường", "Đen", "Trắng" })[State.Screen + 1]
 end)
 
-local statsBox = make("TextLabel", { Size = UDim2.fromOffset(180, 76), Position = UDim2.new(1, -190, 0, 40),
-	Visible = false, BackgroundColor3 = ORANGE, TextColor3 = Color3.new(1, 1, 1),
+local statsBox = make("TextLabel", { Size = UDim2.fromOffset(190, 92), Position = UDim2.new(1, -190, 0, 40),
+	Visible = false, BackgroundColor3 = DARK, TextColor3 = Color3.new(1, 1, 1),
 	Font = Enum.Font.GothamMedium, TextSize = 12, Active = true, ZIndex = 2 }, gui)
 round(statsBox)
 border(statsBox)
+toggle("Hoa rơi", "Flowers")
 button("Ẩn/Hiện thống kê", function() statsBox.Visible = not statsBox.Visible end)
 
 local function stopAll()
@@ -1023,6 +1194,7 @@ local function stopAll()
 	State.EspChest, State.EspPlayer, State.EspFruit = false, false, false
 	State.Store, State.Haki, State.Stats = false, false, false
 	State.Boss, State.Near = false, false
+	State.Skill, State.Run, State.RareOnly = false, false, false
 	stopFlight()
 	clearESP()
 	setAFK(false)
@@ -1031,8 +1203,8 @@ local function stopAll()
 	status = "Idle"
 	refresh()
 end
-local stopBtn = make("TextButton", { Size = UDim2.new(1, -12, 0, 30), Position = UDim2.new(0, 6, 1, -36),
-	BackgroundColor3 = RED, Text = "⛔ STOP ALL", TextColor3 = GOLD,
+local stopBtn = make("TextButton", { Size = UDim2.fromOffset(78, 34), Position = UDim2.new(0, 6, 1, -40), ZIndex = 3,
+	BackgroundColor3 = RED, Text = "⛔ STOP", TextColor3 = GOLD,
 	Font = Enum.Font.GothamBlack, TextSize = 13 }, main)
 round(stopBtn)
 connect(stopBtn.Activated, function()
@@ -1061,6 +1233,8 @@ local bubble = make("TextButton", { Size = UDim2.fromOffset(54, 54), Position = 
 	TextColor3 = GOLD, Font = Enum.Font.GothamBlack, ZIndex = 4 }, gui)
 round(bubble, 27)
 border(bubble)
+mai(bubble, UDim2.new(1, -4, 0, 4), 24, 5)
+sakura(bubble, UDim2.new(0, 4, 1, -4), 20, 5)
 
 -- Kéo thả bằng cảm ứng/chuột; chạm nhẹ = bấm
 local function draggable(handle, target, onTap)
@@ -1140,13 +1314,20 @@ end)
 
 ---------------------------------------------------------------- Vòng lặp
 -- Quét, ESP, thống kê (throttle 0.7s cho mobile)
+local startLevel, lastLevel
 spawnTask(function()
 	while alive do
 		local ok, err = pcall(function()
 			scan()
 			updateESP()
-			statsBox.Text = string.format("Trạng thái: %s\nTrái: %d | Rương: %d\nBeli: +%d",
-				status, Stats.Fruit, Stats.Chest, Stats.Beli)
+			local lv = getLevel() or 0
+			if lv > 0 then
+				startLevel = startLevel or lv
+				if lastLevel and lv > lastLevel then showBanner("🌸 Lên cấp " .. lv .. "!") end
+				lastLevel = lv
+			end
+			statsBox.Text = string.format("Trạng thái: %s\nCấp: %d (+%d) | Sea %d\nTrái: %d | Rương: %d\nBeli: +%d",
+				status, lv, lv - (startLevel or lv), getSea(), Stats.Fruit, Stats.Chest, Stats.Beli)
 		end)
 		if not ok then warn("[KS] Quét:", err) end
 		task.wait(0.7)
@@ -1159,7 +1340,7 @@ spawnTask(function()
 		local ok, err = pcall(function()
 			if not getCharacter() then status = "Idle" return end
 			if traveling == flightId then return end -- đang bay tới đảo
-			local fruit = State.Fruit and nearest(fruits, isFruit)
+			local fruit = State.Fruit and nearest(fruits, wantFruit)
 			local enemy, key
 			if not fruit and not State.Level then enemy, key = nextEnemy() end
 			local chest = not fruit and not enemy and not State.Level and State.Chest and nearest(chests, chestOk)
@@ -1180,7 +1361,7 @@ end)
 -- Hop: chỉ khi hết trái và rương liên tục 8 giây, cách nhau ít nhất 25 giây
 spawnTask(function()
 	while alive do
-		if State.Hop and not State.Level and not State.Boss and not State.Near and not nearest(fruits, isFruit) and not nearest(chests, chestOk) and getCharacter() and fruitTools() == 0 then
+		if State.Hop and not State.Level and not State.Boss and not State.Near and not nearest(fruits, wantFruit) and not nearest(chests, chestOk) and getCharacter() and fruitTools() == 0 then
 			emptySince = emptySince or os.clock()
 			if os.clock() - emptySince >= 8 and os.clock() - lastHop >= 25 then hop() end
 		else
@@ -1208,7 +1389,7 @@ refresh()
 ---------------------------------------------------------------- Loader 1% - 100% (hiệu ứng mở menu)
 spawnTask(function()
 	local loader = make("Frame", { Size = UDim2.fromOffset(280, 130), AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = ORANGE, ZIndex = 10 }, gui)
+		Position = UDim2.fromScale(0.5, 0.5), BackgroundColor3 = RED, ZIndex = 10 }, gui)
 	round(loader, 16)
 	border(loader)
 	make("TextLabel", { Size = UDim2.new(1, 0, 0, 40), BackgroundTransparency = 1, Text = "🧧 CHÚC MỪNG NĂM MỚI 🧧",
@@ -1219,6 +1400,10 @@ spawnTask(function()
 	local barBack = make("Frame", { Size = UDim2.new(1, -30, 0, 14), Position = UDim2.fromOffset(15, 96),
 		BackgroundColor3 = DARK }, loader)
 	round(barBack, 7)
+	mai(loader, UDim2.fromOffset(20, 60), 30, 11)
+	mai(loader, UDim2.new(1, -20, 0, 60), 30, 11)
+	sakura(loader, UDim2.fromOffset(55, 62), 24, 11)
+	sakura(loader, UDim2.new(1, -55, 0, 62), 24, 11)
 	local bar = make("Frame", { Size = UDim2.fromScale(0.01, 1), BackgroundColor3 = GOLD }, barBack)
 	round(bar, 7)
 
