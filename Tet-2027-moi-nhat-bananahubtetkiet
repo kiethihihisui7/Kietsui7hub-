@@ -1,4 +1,4 @@
---[[ Kietbanana77 Hub 🍊 Tết Edition - LÕI (Batch 0)
+--[[ Banana Hub Tết 🍌🧧 - LÕI (Batch 0)
      Lưu vào thư mục workspace của executor với tên: K7TetHub.lua
      Module: CONFIG > CORE > TWEEN > DAMAGE > TARGET > TASKS > ESP > UI > FEATURES > LOOPS
      Batch sau: dán vào CUỐI file, đăng ký bằng K7.Add(số, loại, hàm) ]]
@@ -531,13 +531,13 @@ local function updateEsp()
         for _, p in ipairs(Players:GetPlayers()) do
             if p ~= LP and p.Character then
                 addEsp(p, p.Character:FindFirstChild("HumanoidRootPart"),
-                    p.Name, Color3.fromRGB(255, 120, 60), keep)
+                    p.Name, Color3.fromRGB(255, 190, 50), keep)
             end
         end
     end
     if on(81) then
         for _, f in ipairs(fruits()) do
-            addEsp(f, anyPart(f), f.Name, Color3.fromRGB(255, 80, 200), keep)
+            addEsp(f, anyPart(f), f.Name, Color3.fromRGB(255, 220, 90), keep)
         end
     end
     if on(82) then
@@ -559,7 +559,7 @@ local function updateEsp()
         for _, m in ipairs(enemies()) do
             local hum, root = mobParts(m)
             if hum and (m.Name:find("Boss") or hum.MaxHealth > 100000) then
-                addEsp(m, root, clean(m.Name), Color3.fromRGB(255, 60, 60), keep)
+                addEsp(m, root, clean(m.Name), Color3.fromRGB(255, 70, 70), keep)
             end
         end
     end
@@ -571,7 +571,7 @@ local function updateEsp()
     end
 end
 
--------------------- UI TẾT CAM --------------------
+-------------------- UI BANANA HUB TẾT 🍌🧧 --------------------
 local NAMES = {
  [1]={"Auto Farm Level","Auto Farm Nearest","Mob Aura","Bring Mob","Fast Attack",
   "Auto Quest","Auto Boss","Raid Boss","Bone Farm","Cake Prince","Dough King",
@@ -596,14 +596,18 @@ local NAMES = {
  [6]={"Hop Server","Rejoin","Auto Rejoin khi kẹt","Fix Lag V1-V5","Unlock FPS",
   "HUD FPS/Ping/Level/Beli","Status Log","Lưu / Tải Config","Panic Hide UI"},
 }
-local TABS = {"🧧 Cày cấp", "🍊 Nhiệm vụ", "🌊 Sự kiện biển",
+local TABS = {"🍌 Cày cấp", "🧧 Nhiệm vụ", "🌊 Biển Tết",
     "🌸 Dịch chuyển", "👁 ESP & Người", "🧨 Tiện ích"}
 
-local ORANGE = Color3.fromHex("#FF6A00")
-local GOLD = Color3.fromHex("#FFD166")
-local DARK = Color3.fromHex("#2A1205")
-local RED = Color3.fromHex("#D7141A")
-local WHITE = Color3.new(1, 1, 1)
+-- Bảng màu Banana Hub Tết (nền đen-chuối đậm, accent vàng chuối + cam Tết + đỏ lì xì)
+local BANANA = Color3.fromHex("#FFE135")
+local ORANGE = Color3.fromHex("#FF7A00")
+local GOLD   = Color3.fromHex("#FFD166")
+local DARK   = Color3.fromHex("#16110B")
+local PANEL  = Color3.fromHex("#24190E")
+local RED    = Color3.fromHex("#C81E2B")
+local MUTED  = Color3.fromHex("#5A4632")
+local WHITE  = Color3.new(1, 1, 1)
 
 local function new(class, props, parent)
     local o = Instance.new(class)
@@ -616,69 +620,95 @@ local function round(o, r)
 end
 local root = LP:WaitForChild("PlayerGui")
 pcall(function() root = gethui and gethui() or game:GetService("CoreGui") end)
-local gui = new("ScreenGui", {Name = "K7Tet", ResetOnSpawn = false,
+local gui = new("ScreenGui", {Name = "BananaTetHub", ResetOnSpawn = false,
     DisplayOrder = 999}, root)
 K7.gui = gui
 
 local function button(props, parent)
     local base = {Font = Enum.Font.GothamBold, TextSize = 12,
-        TextColor3 = WHITE, BackgroundColor3 = DARK, BorderSizePixel = 0}
+        TextColor3 = WHITE, BackgroundColor3 = PANEL, BorderSizePixel = 0}
     for k, v in pairs(props) do base[k] = v end
     local b = new("TextButton", base, parent)
     round(b)
     return b
 end
 
-local main = new("Frame", {Size = UDim2.fromOffset(470, 310),
-    Position = UDim2.new(0.5, -235, 0.5, -155), BackgroundColor3 = DARK,
-    BackgroundTransparency = 0.08, ClipsDescendants = true, Active = true}, gui)
-round(main, 14)
+local main = new("Frame", {Size = UDim2.fromOffset(486, 322),
+    Position = UDim2.new(0.5, -243, 0.5, -161), BackgroundColor3 = DARK,
+    BackgroundTransparency = 0.04, ClipsDescendants = true, Active = true}, gui)
+round(main, 12)
 local scale = new("UIScale", {}, main)
 local cam = workspace.CurrentCamera
 local function fit()
-    scale.Scale = math.clamp(math.min(cam.ViewportSize.Y / 370,
-        cam.ViewportSize.X / 500), 0.6, 1.15)
+    scale.Scale = math.clamp(math.min(cam.ViewportSize.Y / 380,
+        cam.ViewportSize.X / 515), 0.6, 1.15)
 end
 fit()
 bind(cam:GetPropertyChangedSignal("ViewportSize"), fit)
-local stroke = new("UIStroke", {Thickness = 3, Color = WHITE}, main)
+
+local stroke = new("UIStroke", {Thickness = 2.5, Color = WHITE}, main)
 local grad = new("UIGradient", {Color = ColorSequence.new({
-    ColorSequenceKeypoint.new(0, ORANGE), ColorSequenceKeypoint.new(0.5, GOLD),
+    ColorSequenceKeypoint.new(0, BANANA),
+    ColorSequenceKeypoint.new(0.5, ORANGE),
     ColorSequenceKeypoint.new(1, RED)})}, stroke)
 
-local header = new("TextLabel", {Size = UDim2.new(1, 0, 0, 34), Active = true,
-    BackgroundColor3 = ORANGE, TextColor3 = WHITE, Font = Enum.Font.GothamBold,
-    TextSize = 14, Text = "  🧧 Kietsui7 Hub 🍊 | Tết Nguyên Đán 🌸",
-    TextXAlignment = Enum.TextXAlignment.Left}, main)
-round(header, 14)
-local mini = button({Size = UDim2.fromOffset(30, 28),
-    Position = UDim2.new(1, -34, 0, 3), Text = "-", TextSize = 20}, header)
-local search = new("TextBox", {Size = UDim2.new(1, -12, 0, 28),
-    Position = UDim2.fromOffset(6, 38), BackgroundColor3 = Color3.fromHex("#4A2008"),
-    TextColor3 = GOLD, PlaceholderText = "🔎 Tìm trong 100 tính năng...",
-    Text = "", TextSize = 13, Font = Enum.Font.Gotham,
+-- Header kiểu Banana Hub Tết có vạch accent vàng-đỏ
+local header = new("Frame", {Size = UDim2.new(1, 0, 0, 36), Active = true,
+    BackgroundColor3 = PANEL, BorderSizePixel = 0}, main)
+round(header, 12)
+new("Frame", {Size = UDim2.new(1, 0, 0, 3), Position = UDim2.new(0, 0, 1, -3),
+    BackgroundColor3 = BANANA, BorderSizePixel = 0}, header)
+local titleLbl = new("TextLabel", {Size = UDim2.new(1, -46, 1, 0),
+    Position = UDim2.fromOffset(10, 0), BackgroundTransparency = 1,
+    TextColor3 = BANANA, Font = Enum.Font.GothamBlack, TextSize = 14,
+    Text = "🍌 BANANA HUB TẾT  ·  🧧 Xuân 2027",
+    TextXAlignment = Enum.TextXAlignment.Left}, header)
+local mini = button({Size = UDim2.fromOffset(30, 26),
+    Position = UDim2.new(1, -36, 0, 5), Text = "-", TextSize = 20,
+    BackgroundColor3 = RED, TextColor3 = BANANA}, header)
+
+local search = new("TextBox", {Size = UDim2.new(1, -14, 0, 28),
+    Position = UDim2.fromOffset(7, 42), BackgroundColor3 = PANEL,
+    TextColor3 = BANANA, PlaceholderText = "🔎 Tìm trong Banana Hub Tết (100 tính năng)...",
+    PlaceholderColor3 = Color3.fromRGB(175, 145, 95),
+    Text = "", TextSize = 12, Font = Enum.Font.GothamMedium,
     ClearTextOnFocus = false}, main)
 round(search)
-local side = new("Frame", {Size = UDim2.fromOffset(112, 198),
-    Position = UDim2.fromOffset(6, 70), BackgroundTransparency = 1}, main)
-new("UIListLayout", {Padding = UDim.new(0, 3)}, side)
-local page = new("ScrollingFrame", {Size = UDim2.new(1, -130, 0, 198),
-    Position = UDim2.fromOffset(124, 70), BackgroundTransparency = 1,
-    BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = UDim2.new(),
+new("UIStroke", {Color = ORANGE, Thickness = 1, Transparency = 0.55}, search)
+
+-- Sidebar kiểu Banana Hub (vạch chỉ tab bên trái)
+local side = new("Frame", {Size = UDim2.fromOffset(122, 204),
+    Position = UDim2.fromOffset(7, 76), BackgroundColor3 = PANEL,
+    BorderSizePixel = 0}, main)
+round(side, 10)
+new("UIPadding", {PaddingTop = UDim.new(0, 5), PaddingBottom = UDim.new(0, 5),
+    PaddingLeft = UDim.new(0, 5), PaddingRight = UDim.new(0, 5)}, side)
+new("UIListLayout", {Padding = UDim.new(0, 4)}, side)
+
+local page = new("ScrollingFrame", {Size = UDim2.new(1, -142, 0, 204),
+    Position = UDim2.fromOffset(135, 76), BackgroundColor3 = PANEL,
+    BackgroundTransparency = 0.35, BorderSizePixel = 0, ScrollBarThickness = 4,
+    ScrollBarImageColor3 = BANANA, CanvasSize = UDim2.new(),
     AutomaticCanvasSize = Enum.AutomaticSize.Y}, main)
-new("UIListLayout", {Padding = UDim.new(0, 4),
+round(page, 10)
+new("UIPadding", {PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6),
+    PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6)}, page)
+new("UIListLayout", {Padding = UDim.new(0, 5),
     SortOrder = Enum.SortOrder.LayoutOrder}, page)
-local hud = new("TextLabel", {Size = UDim2.new(1, -12, 0, 36),
-    Position = UDim2.new(0, 6, 1, -40), BackgroundColor3 = Color3.fromHex("#5A2300"),
+
+local hud = new("TextLabel", {Size = UDim2.new(1, -14, 0, 34),
+    Position = UDim2.new(0, 7, 1, -41), BackgroundColor3 = PANEL,
     TextColor3 = GOLD, TextSize = 11, TextWrapped = true,
     Font = Enum.Font.GothamMedium, Text = ""}, main)
 round(hud)
+new("UIStroke", {Color = BANANA, Thickness = 1, Transparency = 0.65}, hud)
 
-local section = new("TextLabel", {Size = UDim2.new(1, -6, 0, 22),
-    LayoutOrder = -3, BackgroundTransparency = 1, TextColor3 = GOLD,
-    Font = Enum.Font.GothamBold, TextSize = 13, Text = "",
+local section = new("TextLabel", {Size = UDim2.new(1, -6, 0, 20),
+    LayoutOrder = -3, BackgroundTransparency = 1, TextColor3 = BANANA,
+    Font = Enum.Font.GothamBold, TextSize = 12, Text = "",
     TextXAlignment = Enum.TextXAlignment.Left}, page)
-local rows, tabButtons, current = {}, {}, 1
+
+local rows, tabButtons, tabBars, current = {}, {}, {}, 1
 local function filter()
     local text = search.Text:lower()
     for id, r in pairs(rows) do
@@ -689,34 +719,37 @@ local function filter()
         end
     end
     for i, b in ipairs(tabButtons) do
-        b.BackgroundColor3 = i == current and ORANGE or DARK
+        local active = i == current
+        b.BackgroundColor3 = active and Color3.fromRGB(58, 36, 12) or DARK
+        b.TextColor3 = active and BANANA or WHITE
+        if tabBars[i] then tabBars[i].Visible = active end
     end
-    section.Text = text == "" and ("── " .. TABS[current] .. " ──")
-        or "── Kết quả tìm kiếm ──"
+    section.Text = text == "" and ("🍌 " .. TABS[current] .. "  ·  🧧")
+        or "🔎 Kết quả tìm kiếm"
     page.CanvasPosition = Vector2.zero
 end
 
 local function draw(id)
     local r = rows[id]
     r.btn.Text = ("%d. %s"):format(id, r.name)
-    r.btn.TextColor3 = r.kind and WHITE or Color3.fromRGB(150, 130, 120)
+    r.btn.TextColor3 = r.kind and WHITE or Color3.fromRGB(150, 130, 110)
     local toggle = r.kind == "toggle"
     r.switch.Visible = toggle
     r.mark.Visible = not toggle
     r.mark.Text = r.kind == nil and "⏳" or "›"
     if toggle then
         local active = on(id)
-        r.switch.BackgroundColor3 = active and ORANGE or Color3.fromHex("#6B5248")
+        r.switch.BackgroundColor3 = active and ORANGE or MUTED
         r.knob.Position = UDim2.fromOffset(active and 16 or 2, 2)
-        r.knob.BackgroundColor3 = active and GOLD or WHITE
+        r.knob.BackgroundColor3 = active and BANANA or WHITE
     end
 end
 
 local function decorate(b, r)
-    b.BackgroundColor3 = Color3.fromHex("#4A2008")
-    new("UIPadding", {PaddingLeft = UDim.new(0, 8),
+    b.BackgroundColor3 = DARK
+    new("UIPadding", {PaddingLeft = UDim.new(0, 9),
         PaddingRight = UDim.new(0, 44)}, b)
-    new("UIStroke", {Color = ORANGE, Thickness = 1, Transparency = 0.5,
+    new("UIStroke", {Color = ORANGE, Thickness = 1, Transparency = 0.65,
         ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, b)
     r.switch = new("Frame", {Size = UDim2.fromOffset(32, 18),
         Position = UDim2.new(1, 6, 0.5, -9), BorderSizePixel = 0}, b)
@@ -726,13 +759,19 @@ local function decorate(b, r)
     round(r.knob, 7)
     r.mark = new("TextLabel", {Size = UDim2.fromOffset(32, 18),
         Position = UDim2.new(1, 6, 0.5, -9), BackgroundTransparency = 1,
-        TextColor3 = GOLD, TextSize = 16, Font = Enum.Font.GothamBold}, b)
+        TextColor3 = BANANA, TextSize = 16, Font = Enum.Font.GothamBold}, b)
 end
 
 local id = 0
 for tab, list in ipairs(NAMES) do
-    local tb = button({Size = UDim2.new(1, 0, 0, 30), Text = TABS[tab]}, side)
-    tabButtons[tab] = tb
+    local tb = button({Size = UDim2.new(1, 0, 0, 29), Text = TABS[tab],
+        TextXAlignment = Enum.TextXAlignment.Left}, side)
+    new("UIPadding", {PaddingLeft = UDim.new(0, 8)}, tb)
+    local bar = new("Frame", {Size = UDim2.fromOffset(3, 18),
+        Position = UDim2.new(0, 2, 0.5, -9), BackgroundColor3 = BANANA,
+        BorderSizePixel = 0, Visible = false}, tb)
+    round(bar, 2)
+    tabButtons[tab], tabBars[tab] = tb, bar
     bind(tb.Activated, function()
         current, search.Text = tab, ""
         filter()
@@ -767,8 +806,8 @@ for tab, list in ipairs(NAMES) do
 end
 
 -- Tuỳ chọn farm rương (nằm ngay dưới mục 14)
-for i, o in ipairs({{"ChestSilver", "↳ 🍊 Rương Bạc"},
-    {"ChestGold", "↳ 🍊 Rương Vàng"}, {"ChestDiamond", "↳ 🍊 Rương Kim Cương"},
+for i, o in ipairs({{"ChestSilver", "↳ 🪙 Rương Bạc"},
+    {"ChestGold", "↳ 🍌 Rương Vàng"}, {"ChestDiamond", "↳ 💎 Rương Kim Cương"},
     {"ChestHop", "↳ 🧧 Hết rương thì đổi server"}}) do
     local key = o[1]
     local b = button({Size = UDim2.new(1, -6, 0, 30), LayoutOrder = 140 + i,
@@ -778,8 +817,9 @@ for i, o in ipairs({{"ChestSilver", "↳ 🍊 Rương Bạc"},
     decorate(b, r)
     r.mark.Visible = false
     local function show()
-        r.switch.BackgroundColor3 = C[key] and ORANGE or Color3.fromHex("#6B5248")
+        r.switch.BackgroundColor3 = C[key] and ORANGE or MUTED
         r.knob.Position = UDim2.fromOffset(C[key] and 16 or 2, 2)
+        r.knob.BackgroundColor3 = C[key] and BANANA or WHITE
     end
     show()
     bind(b.Activated, function()
@@ -799,7 +839,7 @@ bind(search.FocusLost, function()
     if pending then
         local r, text = rows[pending], search.Text
         pending, r.waiting = nil, false
-        search.Text, search.PlaceholderText = "", "🔎 Tìm trong 100 tính năng..."
+        search.Text, search.PlaceholderText = "", "🔎 Tìm trong Banana Hub Tết (100 tính năng)..."
         if text ~= "" then task.spawn(pcall, r.fn, text) end
     end
     filter()
@@ -812,7 +852,7 @@ end)
 local kinds = {"Melee", "Sword", "Blox Fruit", "Gun"}
 local function cycle(key, order, label)
     local b = button({Size = UDim2.new(1, -6, 0, 28), LayoutOrder = order,
-        BackgroundColor3 = RED, Text = label .. C[key]}, page)
+        BackgroundColor3 = RED, TextColor3 = BANANA, Text = label .. C[key]}, page)
     rows["cfg" .. key] = {btn = b, name = label, tab = 1}
     bind(b.Activated, function()
         C[key] = kinds[(table.find(kinds, C[key]) or 0) % #kinds + 1]
@@ -826,14 +866,16 @@ cycle("Mastery", -1, "🌸 Vũ khí mastery: ")
 local collapsed = false
 bind(mini.Activated, function()
     collapsed = not collapsed
-    main.Size = UDim2.fromOffset(470, collapsed and 34 or 310)
+    main.Size = UDim2.fromOffset(486, collapsed and 36 or 322)
     mini.Text = collapsed and "+" or "-"
 end)
+
+-- Nút nổi Banana Hub Tết
 local float = button({Size = UDim2.fromOffset(56, 56),
-    Position = UDim2.new(0, 10, 0.25, 0), Text = "K7\n🍊",
-    BackgroundColor3 = ORANGE}, gui)
+    Position = UDim2.new(0, 10, 0.25, 0), Text = "🍌\nTẾT",
+    TextColor3 = DARK, BackgroundColor3 = BANANA}, gui)
 float.UICorner.CornerRadius = UDim.new(1, 0)
-new("UIStroke", {Thickness = 3, Color = GOLD,
+new("UIStroke", {Thickness = 3, Color = RED,
     ApplyStrokeMode = Enum.ApplyStrokeMode.Border}, float)
 
 local function drag(handle, target, tap)
@@ -1223,7 +1265,7 @@ bind(RunService.Heartbeat, function()
 end)
 
 filter()
-log("Chúc Mừng Năm Mới 🧧")
+log("Banana Hub Tết sẵn sàng 🍌🧧")
 
 -------------------- TỰ CHẠY LẠI KHI ĐỔI SERVER --------------------
 bind(LP.OnTeleport, function()
@@ -1235,7 +1277,7 @@ end)
 local function intro()
     main.Visible, float.Visible = false, false
     local bg = new("Frame", {Size = UDim2.fromScale(1, 1),
-        BackgroundColor3 = DARK, BackgroundTransparency = 0.25,
+        BackgroundColor3 = DARK, BackgroundTransparency = 0.2,
         BorderSizePixel = 0, ClipsDescendants = true, ZIndex = 10}, gui)
     local function text(str, y, size, color)
         return new("TextLabel", {Size = UDim2.new(0.9, 0, 0, size + 10),
@@ -1243,24 +1285,27 @@ local function intro()
             Text = str, TextColor3 = color, TextScaled = true,
             Font = Enum.Font.GothamBlack, ZIndex = 12}, bg)
     end
-    local title = text("🧧 CHÚC MỪNG NĂM MỚI 🧧", 0.28, 36, GOLD)
-    text("🌸 Xuân Đinh Mùi 2027 🌸", 0.43, 20, WHITE)
+    local title = text("🍌 BANANA HUB TẾT 🧧", 0.27, 36, BANANA)
+    text("🌸 Chúc Mừng Năm Mới · Xuân 2027 🌸", 0.43, 20, GOLD)
     local pop = new("UIScale", {Scale = 0.2}, title)
     TweenService:Create(pop, TweenInfo.new(0.8, Enum.EasingStyle.Back),
         {Scale = 1}):Play()
 
     local bar = new("Frame", {Size = UDim2.new(0.6, 0, 0, 14),
         Position = UDim2.new(0.2, 0, 0.62, 0), BorderSizePixel = 0,
-        BackgroundColor3 = Color3.fromHex("#4A2008"), ZIndex = 12}, bg)
+        BackgroundColor3 = PANEL, ZIndex = 12}, bg)
     round(bar, 7)
     local fill = new("Frame", {Size = UDim2.fromScale(0, 1),
         BackgroundColor3 = WHITE, BorderSizePixel = 0, ZIndex = 13}, bar)
     round(fill, 7)
-    new("UIGradient", {Color = ColorSequence.new(ORANGE, GOLD)}, fill)
-    local percent = text("Đang tải menu... 0%", 0.68, 16, GOLD)
+    new("UIGradient", {Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, BANANA),
+        ColorSequenceKeypoint.new(0.5, ORANGE),
+        ColorSequenceKeypoint.new(1, RED)})}, fill)
+    local percent = text("Đang tải Banana Hub Tết... 0%", 0.68, 16, BANANA)
 
-    -- Hoa mai, lì xì, quýt rơi
-    local icons = {"🌸", "🧧", "🍊", "🪙", "🧨"}
+    -- Chuối, hoa mai, lì xì, quýt rơi
+    local icons = {"🍌", "🌸", "🧧", "🍊", "🪙"}
     local function drop()
         local x = math.random()
         local d = new("TextLabel", {Size = UDim2.fromOffset(28, 28),
@@ -1272,8 +1317,8 @@ local function intro()
     end
 
     for i = 1, 100 do
-        if not K7.alive then return end
-        percent.Text = "Đang tải menu... " .. i .. "%"
+        if not Kiettet.alive then return end
+        percent.Text = "Đang tải Banana Hub Tết... " .. i .. "%"
         fill.Size = UDim2.fromScale(i / 100, 1)
         if i % 3 == 0 then drop() end
         task.wait(0.04)
@@ -1281,6 +1326,6 @@ local function intro()
     task.wait(0.5)
     bg:Destroy()
     main.Visible, float.Visible = true, true
-    log("Chúc Mừng Năm Mới 🧧")
+    log("Banana Hub Tết sẵn sàng 🍌🧧")
 end
 task.spawn(intro)
