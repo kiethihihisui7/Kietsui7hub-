@@ -1,0 +1,446 @@
+-- Fruit Hop | Auto Collect Fruit + Auto Hop (Blox Fruits). Không key, không UI library.
+
+-- ===== CẤU HÌNH =====
+-- Thay LINK_RAW_CUA_TOI bằng link raw chứa chính script này
+local RELOAD_CODE = [[
+repeat task.wait() until game:IsLoaded()
+loadstring(game:HttpGet('LINK_RAW_CUA_TOI'))()
+]]
+local TEAM = "Pirates"   -- "Pirates" hoặc "Marines"
+local SPEED = 200        -- tốc độ bay (studs/giây)
+local HOP_DELAY = 8      -- hết trái bao lâu thì hop (giây)
+local FILE = "FruitHop.json"
+
+if not game:IsLoaded() then game.Loaded:Wait() end
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local TweenService = game:GetService("TweenService")
+local TeleportService = game:GetService("TeleportService")
+local HttpService = game:GetService("HttpService")
+local UIS = game:GetService("UserInputService")
+local Lighting = game:GetService("Lighting")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local player = Players.LocalPlayer
+local env = (getgenv and getgenv()) or _G
+if env.FH_Cleanup then pcall(env.FH_Cleanup) end
+
+local alive = true
+local conns = {}
+local function connect(signal, fn)
+	local c = signal:Connect(fn)
+	table.insert(conns, c)
+	return c
+end
+
+---------------------------------------------------------------- Lưu cài đặt & JobId
+local Save = {
+	set = { Collect = false, Hop = false, Store = true, ESP = true, FPS = false },
+	visited = {}, -- [JobId] = thời điểm vào
+}
+pcall(function()
+	local data = HttpService:JSONDecode(readfile(FILE))
+	for k, v in pairs(data.set or {}) do Save.set[k] = v end
+	for id, t in pairs(data.visited or {}) do
+		if os.time() - t < 3600 then Save.visited[id] = t end -- giữ 1 giờ
+	end
+end)
+local S = Save.set
+local function save()
+	pcall(function() writefile(FILE, HttpService:JSONEncode(Save)) end)
+end
+Save.visited[game.JobId] = os.time()
+save()
+
+---------------------------------------------------------------- Giao diện đỏ - vàng
+local RED, YELLOW = Color3.fromRGB(200, 25, 25), Color3.fromRGB(255, 220, 0)
+
+local gui = Instance.new("ScreenGui")
+gui.Name = "FruitHop"
+gui.ResetOnSpawn = false
+if not pcall(function() gui.Parent = gethui and gethui() or game:GetService("CoreGui") end) then
+	gui.Parent = player:WaitForChild("PlayerGui")
+end
+
+local function make(class, props, parent)
+	local o = Instance.new(class)
+	for k, v in pairs(props) do o[k] = v end
+	o.Parent = parent
+	return o
+end
+local function corner(o, r) make("UICorner", { CornerRadius = UDim.new(0, r or 8) }, o) end
+
+local main = make("Frame", { Size = UDim2.fromOffset(240, 288), Position = UDim2.fromOffset(70, 30),
+	BackgroundColor3 = RED }, gui)
+corner(main)
+make("UIStroke", { Color = YELLOW, Thickness = 2 }, main)
+
+local header = make("TextLabel", { Size = UDim2.new(1, 0, 0, 32), BackgroundTransparency = 1, Active = true,
+	Text = "★ FRUIT HOP ★", TextColor3 = YELLOW, Font = Enum.Font.GothamBlack, TextSize = 16 }, main)
+
+local statusLabel = make("TextLabel", { Size = UDim2.new(1, -12, 0, 36), Position = UDim2.fromOffset(6, 32),
+	BackgroundTransparency = 1, TextWrapped = true, Text = "Đang khởi động...",
+	TextColor3 = Color3.new(1, 1, 1), Font = Enum.Font.GothamMedium, TextSize = 12 }, main)
+local function status(text) statusLabel.Text = text end
+
+local function button(y, text)
+	local b = make("TextButton", { Size = UDim2.new(1, -16, 0, 30), Position = UDim2.fromOffset(8, y),
+		Text = text, Font = Enum.Font.GothamBold, TextSize = 13,
+		BackgroundColor3 = YELLOW, TextColor3 = RED }, main)
+	corner(b, 6)
+	return b
+end
+
+local bubble = make("TextButton", { Size = UDim2.fromOffset(46, 46), Position = UDim2.new(0, 10, 0.45, 0),
+	BackgroundColor3 = RED, Text = "★", TextSize = 26, TextColor3 = YELLOW,
+	Font = Enum.Font.GothamBlack, ZIndex = 3 }, gui)
+corner(bubble, 23)
+make("UIStroke", { Color = YELLOW, Thickness = 2, ApplyStrokeMode = Enum.ApplyStrokeMode.Border }, bubble)
+
+-- Kéo thả 4 hướng; chạm không kéo = bấm
+local function draggable(handle, target, onTap)
+	local active, start, origin, moved
+	connect(handle.InputBegan, function(i)
+		if i.UserInputType == Enum.UserInputType.Touch or i.UserInputType == Enum.UserInputType.MouseButton1 then
+			active, start, origin, moved = i, i.Position, target.Position, false
+		end
+	end)
+	connect(UIS.InputChanged, function(i)
+		if active and (i == active or i.UserInputType == Enum.UserInputType.MouseMovement) then
+			local d = i.Position - start
+			if d.Magnitude > 8 then moved = true end
+			target.Position = UDim2.new(origin.X.Scale, origin.X.Offset + d.X,
+				origin.Y.Scale, origin.Y.Offset + d.Y)
+		end
+	end)
+	connect(UIS.InputEnded, function(i)
+		if active and (i == active or i.UserInputType == Enum.UserInputType.MouseButton1) then
+			active = nil
+			if not moved and onTap then onTap() end
+		end
+	end)
+end
+draggable(header, main)
+draggable(bubble, bubble, function() main.Visible = not main.Visible end)
+
+---------------------------------------------------------------- Nhân vật & trái
+local function getCharacter()
+	local char = player.Character
+	local root = char and char:FindFirstChild("HumanoidRootPart")
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if root and hum and hum.Health > 0 then return char, root, hum end
+end
+
+local function commF(...)
+	local args = { ... }
+	local ok, result = pcall(function()
+		return ReplicatedStorage.Remotes.CommF_:InvokeServer(table.unpack(args))
+	end)
+	return ok and result
+end
+
+local blacklist = setmetatable({}, { __mode = "k" })
+
+local function isFruit(o)
+	return o.Parent == workspace and (o:IsA("Tool") or o:IsA("Model"))
+		and o.Name:find("Fruit") ~= nil and o:FindFirstChild("Handle") ~= nil
+		and not o:FindFirstChildOfClass("Humanoid")
+end
+
+local function allFruits()
+	local list = {}
+	for _, o in ipairs(workspace:GetChildren()) do
+		if isFruit(o) then table.insert(list, o) end
+	end
+	return list
+end
+
+local function nearestFruit()
+	local _, root = getCharacter()
+	if not root then return end
+	local best, bestDist
+	for _, f in ipairs(allFruits()) do
+		if (blacklist[f] or 0) < os.clock() then
+			local d = (f.Handle.Position - root.Position).Magnitude
+			if not bestDist or d < bestDist then best, bestDist = f, d end
+		end
+	end
+	return best
+end
+
+local function heldFruits()
+	local list = {}
+	for _, box in ipairs({ player:FindFirstChild("Backpack"), player.Character }) do
+		for _, t in ipairs(box:GetChildren()) do
+			if t:IsA("Tool") and t.Name:find("Fruit") then table.insert(list, t) end
+		end
+	end
+	return list
+end
+
+---------------------------------------------------------------- Auto Store
+local storeRetry = setmetatable({}, { __mode = "k" })
+local function storeFruits()
+	for _, tool in ipairs(heldFruits()) do
+		if (storeRetry[tool] or 0) < os.clock() then
+			storeRetry[tool] = os.clock() + 15
+			local base = tool.Name:gsub(" Fruit$", "")
+			local id = tool:GetAttribute("OriginalName") or (base .. "-" .. base)
+			status("Đang cất: " .. tool.Name)
+			commF("StoreFruit", id, tool)
+		end
+	end
+end
+
+---------------------------------------------------------------- Bay (TweenService + NoClip)
+local tween, holder, noclip
+local collide = {}
+
+local function restore()
+	if tween then tween:Cancel() tween:Destroy() tween = nil end
+	if noclip then noclip:Disconnect() noclip = nil end
+	if holder then holder:Destroy() holder = nil end
+	for p in pairs(collide) do pcall(function() p.CanCollide = true end) end
+	table.clear(collide)
+	local _, root = getCharacter()
+	if root then
+		root.AssemblyLinearVelocity = Vector3.zero
+		root.AssemblyAngularVelocity = Vector3.zero
+	end
+end
+
+local function prepare(char, root)
+	restore()
+	holder = make("BodyVelocity", { MaxForce = Vector3.one * 1e9, Velocity = Vector3.zero }, root)
+	local parts = {}
+	for _, d in ipairs(char:GetDescendants()) do
+		if d:IsA("BasePart") then table.insert(parts, d) end
+	end
+	noclip = RunService.Stepped:Connect(function()
+		for _, p in ipairs(parts) do
+			if p.CanCollide then collide[p] = true p.CanCollide = false end
+		end
+	end)
+end
+
+local function collect(fruit)
+	local char, root, hum = getCharacter()
+	if not char then return end
+	prepare(char, root)
+	hum.Sit = false
+	status("Đang bay tới: " .. fruit.Name)
+
+	local deadline = os.clock() + (fruit.Handle.Position - root.Position).Magnitude / SPEED + 10
+	local goal
+	while alive and S.Collect and isFruit(fruit) and root.Parent and hum.Health > 0 do
+		local pos = fruit.Handle.Position
+		local dist = (pos - root.Position).Magnitude
+		if dist <= 4 then break end
+		if not tween or (pos - goal).Magnitude > 5 or tween.PlaybackState ~= Enum.PlaybackState.Playing then
+			if tween then tween:Cancel() tween:Destroy() end
+			goal = pos
+			tween = TweenService:Create(root, TweenInfo.new(dist / SPEED, Enum.EasingStyle.Linear),
+				{ CFrame = CFrame.new(pos) })
+			tween:Play()
+		end
+		if os.clock() > deadline then break end
+		task.wait(0.1)
+	end
+
+	-- Chạm để nhặt
+	local limit = os.clock() + 3
+	while S.Collect and isFruit(fruit) and root.Parent and os.clock() < limit
+		and (fruit.Handle.Position - root.Position).Magnitude < 12 do
+		pcall(function()
+			if firetouchinterest then
+				firetouchinterest(root, fruit.Handle, 0)
+				firetouchinterest(root, fruit.Handle, 1)
+			end
+			root.CFrame = fruit.Handle.CFrame
+		end)
+		task.wait(0.4)
+	end
+	if S.Collect and isFruit(fruit) then blacklist[fruit] = os.clock() + 60 end
+	restore()
+end
+
+---------------------------------------------------------------- Server Hop
+local queueFn = queue_on_teleport or (syn and syn.queue_on_teleport) or (fluxus and fluxus.queue_on_teleport)
+local queued, lastHop = false, 0
+
+local function hop()
+	lastHop = os.clock()
+	status("Đang tìm server mới...")
+	local ok, err = pcall(function()
+		local cursor = ""
+		for _ = 1, 5 do
+			local url = "https://games.roblox.com/v1/games/" .. game.PlaceId
+				.. "/servers/Public?sortOrder=Asc&excludeFullGames=true&limit=100"
+			if cursor ~= "" then url ..= "&cursor=" .. cursor end
+			local data = HttpService:JSONDecode(game:HttpGet(url))
+			local list = {}
+			for _, s in ipairs(data.data or {}) do
+				if not Save.visited[s.id] and s.playing < s.maxPlayers then table.insert(list, s.id) end
+			end
+			if not (alive and S.Hop) or nearestFruit() then return end
+			if #list > 0 then
+				local id = list[math.random(#list)]
+				Save.visited[id] = os.time()
+				save()
+				-- Xếp lệnh tự chạy lại (chỉ 1 lần)
+				if queueFn and not queued and not RELOAD_CODE:find("LINK_RAW_CUA_TOI") then
+					queueFn(RELOAD_CODE)
+					queued = true
+				end
+				status("Đang chuyển server...")
+				TeleportService:TeleportToPlaceInstance(game.PlaceId, id, player)
+				return
+			end
+			cursor = data.nextPageCursor
+			if not cursor then break end
+			task.wait(1)
+		end
+		status("Chưa có server mới, thử lại sau.")
+	end)
+	if not ok then
+		status("Lỗi hop, thử lại sau.")
+		warn("[FruitHop]", err)
+	end
+end
+
+connect(TeleportService.TeleportInitFailed, function(plr)
+	if plr == player then status("Vào server thất bại, sẽ thử server khác.") end
+end)
+
+---------------------------------------------------------------- ESP & FPS
+local espFolder = make("Folder", {}, gui)
+
+local function updateESP()
+	espFolder:ClearAllChildren()
+	if not S.ESP then return end
+	local _, root = getCharacter()
+	for _, f in ipairs(allFruits()) do
+		local bill = make("BillboardGui", { Adornee = f.Handle, AlwaysOnTop = true,
+			Size = UDim2.fromOffset(160, 24) }, espFolder)
+		local d = root and math.floor((f.Handle.Position - root.Position).Magnitude) or 0
+		make("TextLabel", { Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1,
+			Text = f.Name .. " [" .. d .. "]", TextColor3 = YELLOW, TextStrokeTransparency = 0,
+			Font = Enum.Font.GothamBold, TextSize = 12 }, bill)
+	end
+end
+
+local fpsConn
+local function optimize(o)
+	pcall(function()
+		if o:IsA("BasePart") then
+			o.Material = Enum.Material.SmoothPlastic
+			o.CastShadow = false
+		elseif o:IsA("Decal") then
+			o.Transparency = 1
+		elseif o:IsA("ParticleEmitter") or o:IsA("Trail") or o:IsA("Fire") or o:IsA("Smoke") then
+			o.Enabled = false
+		end
+	end)
+end
+
+local function applyFPS()
+	if fpsConn then fpsConn:Disconnect() fpsConn = nil end
+	if not S.FPS then return end
+	Lighting.GlobalShadows = false
+	fpsConn = workspace.DescendantAdded:Connect(optimize)
+	task.spawn(function()
+		for i, o in ipairs(workspace:GetDescendants()) do
+			if not (alive and S.FPS) then return end
+			optimize(o)
+			if i % 400 == 0 then task.wait() end -- tránh đứng máy
+		end
+	end)
+end
+
+---------------------------------------------------------------- Nút bấm
+local refreshers = {}
+local function toggle(y, text, key, after)
+	local b = button(y, "")
+	local function refresh() b.Text = text .. ": " .. (S[key] and "BẬT" or "TẮT") end
+	table.insert(refreshers, refresh)
+	refresh()
+	connect(b.Activated, function()
+		S[key] = not S[key]
+		refresh()
+		save()
+		if after then after() end
+	end)
+end
+
+toggle(72, "Auto Collect Fruit", "Collect", restore)
+toggle(106, "Auto Hop tìm trái", "Hop")
+toggle(140, "Auto Store Fruit", "Store")
+toggle(174, "ESP Fruits", "ESP", updateESP)
+toggle(208, "FPS Boost", "FPS", applyFPS)
+
+connect(button(248, "⛔ STOP ALL").Activated, function()
+	for k in pairs(S) do S[k] = false end
+	save()
+	restore()
+	applyFPS()
+	espFolder:ClearAllChildren()
+	for _, f in ipairs(refreshers) do f() end
+	status("Đã dừng tất cả.")
+end)
+
+env.FH_Cleanup = function()
+	alive = false
+	restore()
+	if fpsConn then fpsConn:Disconnect() end
+	for _, c in ipairs(conns) do c:Disconnect() end
+	gui:Destroy()
+end
+
+---------------------------------------------------------------- Vòng lặp chính
+-- ESP chạy riêng, throttle 1 giây
+task.spawn(function()
+	while alive do
+		pcall(updateESP)
+		task.wait(1)
+	end
+end)
+
+task.spawn(function()
+	-- Tự chọn phe sau khi vào server mới
+	if not player.Team then
+		status("Đang chọn phe " .. TEAM)
+		commF("SetTeam", TEAM)
+	end
+	applyFPS()
+	task.wait(5) -- chờ trái tải về
+
+	local emptySince
+	while alive do
+		local ok, err = pcall(function()
+			if not getCharacter() then status("Đang chờ nhân vật...") return end
+			if S.Store then storeFruits() end
+
+			local fruit = nearestFruit()
+			if fruit then
+				emptySince = nil
+				if S.Collect then collect(fruit) else status("Có trái: " .. fruit.Name) end
+			elseif S.Hop then
+				-- Đang cầm trái chưa cất thì không hop, tránh mất trái
+				if #heldFruits() > 0 then
+					emptySince = nil
+					status("Đang giữ trái chưa cất, tạm dừng hop.")
+					return
+				end
+				emptySince = emptySince or os.clock()
+				status("Không có trái, chuẩn bị hop...")
+				if os.clock() - emptySince >= HOP_DELAY and os.clock() - lastHop >= 15 then hop() end
+			else
+				emptySince = nil
+				status(queueFn and "Đang chờ." or "Executor không hỗ trợ queue_on_teleport.")
+			end
+		end)
+		if not ok then warn("[FruitHop]", err) restore() end
+		task.wait(0.5)
+	end
+end)
